@@ -9,6 +9,12 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./data/app.db"
     frontend_origin: str = "http://localhost:5173"
     log_level: str = "INFO"
+    # Empty by default so the app (and its tests) import without a key. A capture
+    # request without one fails with 502 from get_instructor_client.
+    openrouter_api_key: str = ""
+    openrouter_model: str = "qwen/qwen4-35b-a3b"
+    openrouter_provider: str = "alibaba"
+    max_video_seconds: int = 120
 
 
 @lru_cache
