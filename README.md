@@ -47,6 +47,10 @@ cd frontend && npm run gen:api
 
 CI fails when `openapi.json` or `src/api/schema.d.ts` is out of date.
 
+## Tracing
+
+Tagging is traced to Langfuse when both `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set in `backend/.env` (see `backend/.env.example`); without them tracing is disabled and the app runs as before. Each upload is one `tag-clothing-items` trace with `extract-frames` and `identify-clothing-items` (generation: model, token usage, prompt, frames as media, and the identified items) observations, tagged `inventory-tagging` and `captures`, in `LANGFUSE_ENVIRONMENT` (default `development`). Set `LANGFUSE_BASE_URL` for a non-EU cloud region or a self-hosted Langfuse.
+
 ## Database
 
 SQLite file at `backend/data/app.db` (a named volume in Docker). Tables are created at startup. There is no migration tool yet, see `docs/decisions.md`.

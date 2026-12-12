@@ -1,13 +1,16 @@
 import base64
 import subprocess
 from collections.abc import AsyncIterator
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import openai
 import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
+from langfuse.media import LangfuseMedia
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -16,6 +19,7 @@ from app.captures.dependencies import get_instructor_client
 from app.captures.models import Capture, Item
 from app.captures.service import Wardrobe, extract_frames, save_capture
 from app.config import Settings, get_settings
+from app.dependencies import get_langfuse_client
 from app.main import create_app
 
 
@@ -34,7 +38,39 @@ class FakeInstructorClient:
         if self.error is not None:
             raise self.error
         wardrobe = response_model.model_validate({"items": self.items}, context=context)
-        return wardrobe, object()
+        completion = SimpleNamespace(
+            usage=SimpleNamespace(prompt_tokens=123, completion_tokens=45, total_tokens=168)
+        )
+        return wardrobe, completion
+
+
+class FakeObservation:
+    """One observation recorded by FakeLangfuseClient."""
+
+    def __init__(self, kwargs: dict):
+        self.kwargs = kwargs
+        self.updates: list[dict] = []
+        self.exited_with_exception = False
+
+    def update(self, **kwargs):
+        self.updates.append(kwargs)
+
+
+class FakeLangfuseClient:
+    """Stand-in for the Langfuse client at the SDK boundary. Records observations."""
+
+    def __init__(self):
+        self.observations: list[FakeObservation] = []
+
+    @contextmanager
+    def start_as_current_observation(self, **kwargs):
+        observation = FakeObservation(kwargs)
+        self.observations.append(observation)
+        try:
+            yield observation
+        except BaseException:
+            observation.exited_with_exception = True
+            raise
 
 
 @pytest.fixture(scope="module")
@@ -91,6 +127,26 @@ async def capture_client(
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             yield client, fake, app.state.sessionmaker
+
+
+@pytest.fixture
+async def tracing_client(
+    tmp_path,
+) -> AsyncIterator[tuple[AsyncClient, FakeInstructorClient, FakeLangfuseClient]]:
+    """capture_client plus a recording Langfuse client and a secret to keep out of traces."""
+    fake = FakeInstructorClient()
+    langfuse_fake = FakeLangfuseClient()
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
+        openrouter_api_key="sk-or-test-secret",
+    )
+    app = create_app(settings)
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_instructor_client] = lambda: fake
+    app.dependency_overrides[get_langfuse_client] = lambda: langfuse_fake
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            yield client, fake, langfuse_fake
 
 
 def upload(path: Path) -> dict:
@@ -358,3 +414,55 @@ async def test_failed_save_leaves_no_partial_capture(capture_client):
             await save_capture(session, items, [b"first", b"second"])
 
     assert await _row_counts(sessionmaker) == (0, 0)
+
+
+async def test_capture_is_traced_with_model_usage_and_frames(tracing_client, video_path: Path):
+    client, fake, langfuse_fake = tracing_client
+    fake.items = [
+        {"name": "tee", "description": "grey tee", "category": "top", "best_frame_seconds": 0}
+    ]
+
+    response = await client.post("/captures", files=upload(video_path))
+
+    assert response.status_code == 200
+    by_name = {obs.kwargs["name"]: obs for obs in langfuse_fake.observations}
+    assert [(obs.kwargs["name"], obs.kwargs["as_type"]) for obs in langfuse_fake.observations] == [
+        ("tag-clothing-items", "span"),
+        ("extract-frames", "span"),
+        ("identify-clothing-items", "generation"),
+    ]
+    generation = by_name["identify-clothing-items"]
+    assert generation.kwargs["model"] == "qwen/qwen4-35b-a3b"
+    assert generation.updates[0]["usage_details"] == {
+        "input_tokens": 123,
+        "output_tokens": 45,
+        "total_tokens": 168,
+    }
+    assert generation.updates[0]["output"]["items"][0]["name"] == "tee"
+    content = generation.kwargs["input"][0]["content"]
+    assert content[0]["type"] == "text"
+    media = [part for part in content if isinstance(part, LangfuseMedia)]
+    assert len(media) == 3  # one frame per second of the 3 second clip
+    assert by_name["tag-clothing-items"].updates[-1]["output"]["items"][0]["name"] == "tee"
+    root_inputs = [u["input"] for u in by_name["tag-clothing-items"].updates if "input" in u]
+    assert root_inputs[-1]["frame_count"] == 3
+    assert by_name["extract-frames"].updates[-1]["output"] == {"frame_count": 3}
+    # The API key must never reach a trace.
+    recorded = repr([(obs.kwargs, obs.updates) for obs in langfuse_fake.observations])
+    assert "sk-or-test-secret" not in recorded
+    assert not any(obs.exited_with_exception for obs in langfuse_fake.observations)
+
+
+async def test_failed_model_call_is_traced_as_an_error(tracing_client, video_path: Path):
+    client, fake, langfuse_fake = tracing_client
+    fake.error = openai.APIConnectionError(
+        message="model is down",
+        request=httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions"),
+    )
+
+    response = await client.post("/captures", files=upload(video_path))
+
+    assert response.status_code == 502
+    by_name = {obs.kwargs["name"]: obs for obs in langfuse_fake.observations}
+    assert by_name["identify-clothing-items"].exited_with_exception
+    assert by_name["tag-clothing-items"].exited_with_exception

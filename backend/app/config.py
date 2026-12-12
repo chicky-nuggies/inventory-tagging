@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     openrouter_model: str = "qwen/qwen4-35b-a3b"
     openrouter_provider: str = "alibaba"
     max_video_seconds: int = 120
+    # Empty by default so the app (and its tests) run without Langfuse keys.
+    # Tracing is disabled until both keys are set; see app.tracing.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_environment: str = "development"
 
 
 @lru_cache
