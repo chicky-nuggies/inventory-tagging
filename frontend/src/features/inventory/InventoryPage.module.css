@@ -131,3 +131,7 @@
 .secondary:hover {
   background: var(--accent-soft);
 }
+
+.loadMore {
+  margin-top: 1.25rem;
+}

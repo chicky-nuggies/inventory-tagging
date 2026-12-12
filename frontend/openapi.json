@@ -238,7 +238,8 @@
             "content": {
               "application/json": {
                 "schema": {}
-              }
+              },
+              "image/jpeg": {}
             }
           },
           "422": {

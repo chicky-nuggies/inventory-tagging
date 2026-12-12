@@ -58,12 +58,21 @@ class ItemUpdate(AppSchema):
     @field_validator("name", "description")
     @classmethod
     def must_not_be_blank(cls, value: str | None) -> str | None:
+        # An explicit null is invalid input, like a blank string; an omitted field
+        # never reaches this validator.
         if value is None:
-            return None
+            raise ValueError("must not be null")
         stripped = value.strip()
         if not stripped:
             raise ValueError("must not be blank")
         return stripped
+
+    @field_validator("category")
+    @classmethod
+    def category_must_not_be_null(cls, value: Category | None) -> Category | None:
+        if value is None:
+            raise ValueError("must not be null")
+        return value
 
 
 class CaptureResponse(AppSchema):

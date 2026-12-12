@@ -398,6 +398,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                    "image/jpeg": unknown;
                 };
             };
             /** @description Validation Error */

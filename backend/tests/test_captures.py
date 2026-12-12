@@ -19,7 +19,7 @@ from app.captures.dependencies import get_instructor_client
 from app.captures.models import Capture, Item
 from app.captures.service import Wardrobe, extract_frames, save_capture
 from app.config import Settings, get_settings
-from app.database import add_item_updated_at_if_missing, create_engine
+from app.database import create_engine
 from app.dependencies import get_langfuse_client
 from app.main import create_app
 
@@ -318,6 +318,8 @@ async def test_successful_upload_saves_one_capture_and_its_items(capture_client,
     frames = extract_frames(video_path, max_seconds=120)
     assert items[0].image == frames[0]
     assert items[1].image == frames[2]
+    # A fresh item has not been edited yet, so both timestamps are the same instant.
+    assert all(item.created_at == item.updated_at for item in items)
     # The upload response cards carry the saved ids and categories.
     assert [card["id"] for card in response.json()["items"]] == [item.id for item in items]
 
@@ -549,6 +551,9 @@ async def test_update_item_changes_only_sent_fields_and_bumps_updated_at(
     assert (
         await client.patch(f"/captures/items/{item_id}", json={"category": "hat"})
     ).status_code == 422
+    # Explicit nulls are invalid input too, not a way to clear a NOT NULL column.
+    for payload in ({"name": None}, {"description": None}, {"category": None}):
+        assert (await client.patch(f"/captures/items/{item_id}", json=payload)).status_code == 422
 
 
 async def test_missing_item_and_capture_return_404(capture_client):
@@ -631,10 +636,47 @@ async def test_item_image_returns_the_stored_jpeg(capture_client, video_path: Pa
     assert response.content == frames[1]
 
 
+async def test_search_matches_underscore_and_backslash_literally(capture_client, video_path: Path):
+    client, fake, _sessionmaker = capture_client
+    await _upload_items(
+        client,
+        fake,
+        video_path,
+        [
+            {
+                "name": "a_b shirt",
+                "description": "plain",
+                "category": "top",
+                "best_frame_seconds": 0,
+            },
+            {
+                "name": "axb shirt",
+                "description": "plain",
+                "category": "top",
+                "best_frame_seconds": 1,
+            },
+            {
+                "name": "back\\slash top",
+                "description": "plain",
+                "category": "top",
+                "best_frame_seconds": 2,
+            },
+        ],
+    )
+
+    # Unescaped, "a_b" would also match "axb" (_ is a single-character wildcard).
+    underscore = await client.get("/captures/items", params={"search": "a_b"})
+    assert [item["name"] for item in underscore.json()] == ["a_b shirt"]
+    backslash = await client.get("/captures/items", params={"search": "back\\slash"})
+    assert [item["name"] for item in backslash.json()] == ["back\\slash top"]
+
+
 async def test_startup_adds_updated_at_to_an_existing_item_table(tmp_path):
-    # A database created before item.updated_at existed: create_all leaves it alone,
-    # so the startup helper must add the column and backfill it from created_at.
-    engine = create_engine(f"sqlite+aiosqlite:///{tmp_path / 'old.db'}")
+    # A database created before item.updated_at existed, driven through the real
+    # app lifespan: create_all leaves the table alone, so startup must add the
+    # column and backfill it from created_at. Run twice to prove idempotence.
+    database_url = f"sqlite+aiosqlite:///{tmp_path / 'old.db'}"
+    engine = create_engine(database_url)
     try:
         async with engine.begin() as conn:
             await conn.execute(
@@ -656,16 +698,20 @@ async def test_startup_adds_updated_at_to_an_existing_item_table(tmp_path):
                     "'2026-01-01 00:00:00')"
                 )
             )
-            await conn.run_sync(add_item_updated_at_if_missing)
-            await conn.run_sync(add_item_updated_at_if_missing)  # idempotent
-            columns = [
-                row[1] for row in (await conn.execute(text("PRAGMA table_info(item)"))).fetchall()
-            ]
-            updated_at = (
-                await conn.execute(text("SELECT updated_at FROM item WHERE id = 1"))
-            ).scalar_one()
     finally:
         await engine.dispose()
+
+    for _ in range(2):
+        app = create_app(Settings(database_url=database_url))
+        async with app.router.lifespan_context(app):
+            async with app.state.sessionmaker() as session:
+                columns = {
+                    row[1]
+                    for row in (await session.execute(text("PRAGMA table_info(item)"))).fetchall()
+                }
+                updated_at = (
+                    await session.execute(text("SELECT updated_at FROM item WHERE id = 1"))
+                ).scalar_one()
 
     assert "updated_at" in columns
     assert updated_at == "2026-01-01 00:00:00"

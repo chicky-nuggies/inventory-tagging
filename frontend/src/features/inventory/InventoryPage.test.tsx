@@ -23,8 +23,8 @@ const TEE: Summary = {
   description: 'Light grey tee with red lettering',
   category: 'top',
   seconds: 4,
-  created_at: '2026-12-10T10:00:00Z',
-  updated_at: '2026-12-10T10:00:00Z',
+  created_at: '2026-12-11T10:00:00Z',
+  updated_at: '2026-12-11T10:00:00Z',
 }
 
 const JEANS: Summary = {
@@ -34,8 +34,8 @@ const JEANS: Summary = {
   description: 'Blue denim jeans',
   category: 'pants',
   seconds: 9,
-  created_at: '2026-12-11T10:00:00Z',
-  updated_at: '2026-12-11T10:00:00Z',
+  created_at: '2026-12-10T10:00:00Z',
+  updated_at: '2026-12-10T10:00:00Z',
 }
 
 const CATEGORIES = ['top', 'pants', 'outerwear', 'dress', 'footwear', 'socks', 'accessory', 'other']
@@ -82,15 +82,25 @@ function stubFetch(initial: Summary[]) {
       if (url.pathname.endsWith('/captures/items')) {
         const category = url.searchParams.get('category')
         const search = url.searchParams.get('search')?.toLowerCase() ?? ''
-        return Response.json(
-          state.filter(
+        const sort = url.searchParams.get('sort') ?? 'newest'
+        const limit = Number(url.searchParams.get('limit') ?? 100)
+        const offset = Number(url.searchParams.get('offset') ?? 0)
+        const filtered = state
+          .filter(
             (item) =>
               (!category || item.category === category) &&
               (!search ||
                 item.name.toLowerCase().includes(search) ||
                 item.description.toLowerCase().includes(search)),
-          ),
-        )
+          )
+          .sort((a, b) =>
+            sort === 'name'
+              ? a.name.localeCompare(b.name)
+              : sort === 'oldest'
+                ? a.created_at.localeCompare(b.created_at) || a.id - b.id
+                : b.created_at.localeCompare(a.created_at) || b.id - a.id,
+          )
+        return Response.json(filtered.slice(offset, offset + limit))
       }
       const itemMatch = url.pathname.match(/\/captures\/items\/(\d+)$/)
       if (itemMatch && method === 'PATCH') {
@@ -117,7 +127,7 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <InventoryPage />
@@ -141,7 +151,7 @@ it('shows saved items with images from the image endpoint', async () => {
   expect(screen.getByText('pants (1)')).toBeInTheDocument()
   const image = screen.getByRole('img', { name: 'Light grey tee with red lettering' })
   expect(image.getAttribute('src')).toContain('/captures/items/1/image')
-  expect(screen.getByText(/Added 10 Dec 2026/)).toBeInTheDocument()
+  expect(screen.getByText(/Added 11 Dec 2026/)).toBeInTheDocument()
 })
 
 it('filters by category chip and by search text via the API', async () => {
@@ -235,4 +245,52 @@ it('shows an empty state when nothing is saved, and when a filter matches nothin
   await screen.findByText('grey graphic T-shirt')
   await user.type(screen.getByLabelText('Search inventory'), 'zzz')
   expect(await screen.findByText('No items match this filter.')).toBeInTheDocument()
+})
+
+it('sorts by oldest and by name via the API sort param', async () => {
+  const alphaOld: Summary = {
+    ...TEE,
+    id: 3,
+    name: 'alpha top',
+    created_at: '2026-12-10T10:00:00Z',
+    updated_at: '2026-12-10T10:00:00Z',
+  }
+  const zebraNew: Summary = {
+    ...JEANS,
+    id: 4,
+    name: 'zebra pants',
+    created_at: '2026-12-11T10:00:00Z',
+    updated_at: '2026-12-11T10:00:00Z',
+  }
+  stubFetch([alphaOld, zebraNew])
+  const { container } = renderPage()
+  const user = userEvent.setup()
+  await screen.findByText('zebra pants')
+  const headings = () =>
+    Array.from(container.querySelectorAll('h3')).map((heading) => heading.textContent)
+
+  expect(headings()).toEqual(['zebra pants', 'alpha top'])
+  await user.selectOptions(screen.getByLabelText('Sort'), 'oldest')
+  await waitFor(() => expect(headings()).toEqual(['alpha top', 'zebra pants']))
+  await user.selectOptions(screen.getByLabelText('Sort'), 'name')
+  await waitFor(() => expect(headings()).toEqual(['alpha top', 'zebra pants']))
+  expect(calls.some((call) => call.search.includes('sort=name'))).toBe(true)
+})
+
+it('loads more items beyond the first page instead of truncating', async () => {
+  const many: Summary[] = Array.from({ length: 101 }, (_, index) => ({
+    ...TEE,
+    id: index + 1,
+    name: `item ${index + 1}`,
+    description: `description ${index + 1}`,
+  }))
+  stubFetch(many)
+  renderPage()
+  const user = userEvent.setup()
+  await screen.findByText('item 101')
+
+  expect(screen.queryByText('item 1')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: /load more items/i }))
+  expect(await screen.findByText('item 1')).toBeInTheDocument()
+  expect(calls.some((call) => call.search.includes('offset=100'))).toBe(true)
 })

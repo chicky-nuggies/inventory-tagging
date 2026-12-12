@@ -2,6 +2,7 @@ import base64
 import logging
 import subprocess
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -227,6 +228,8 @@ async def save_capture(
     capture = Capture()
     session.add(capture)
     try:
+        # One timestamp for both columns, so a fresh item's created_at == updated_at.
+        now = datetime.now(UTC)
         for item in items:
             capture.items.append(
                 Item(
@@ -236,6 +239,8 @@ async def save_capture(
                     seconds=item.best_frame_seconds,
                     # Raw frame bytes, not the base64 string used in the response.
                     image=frames[item.best_frame_seconds],
+                    created_at=now,
+                    updated_at=now,
                 )
             )
         await session.commit()

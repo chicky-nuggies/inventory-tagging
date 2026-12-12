@@ -8,6 +8,7 @@ import {
   useItems,
   useUpdateItem,
   type Category,
+  type Item,
   type ItemSort,
 } from './useItems'
 import styles from './InventoryPage.module.css'
@@ -26,10 +27,18 @@ export function InventoryPage() {
   const counts = countsQuery.data ?? []
   const total = counts.reduce((sum, row) => sum + row.count, 0)
   const categories = counts.map((row) => row.category)
-  const items = itemsQuery.data ?? []
+  const items = itemsQuery.data?.pages.flatMap((page) => page) ?? []
   const noFilters = category === null && search.trim() === ''
-  const mutationError =
-    updateItem.error?.message ?? deleteItem.error?.message ?? deleteCapture.error?.message ?? null
+
+  // A failed mutation is shown only on the card(s) it was aimed at.
+  function errorForItem(item: Item): string | null {
+    if (updateItem.isError && updateItem.variables?.id === item.id) return updateItem.error.message
+    if (deleteItem.isError && deleteItem.variables === item.id) return deleteItem.error.message
+    if (deleteCapture.isError && deleteCapture.variables === item.capture_id) {
+      return deleteCapture.error.message
+    }
+    return null
+  }
 
   return (
     <main className={styles.page}>
@@ -134,7 +143,7 @@ export function InventoryPage() {
                 item={item}
                 categories={categories}
                 saving={updateItem.isPending}
-                error={mutationError}
+                error={errorForItem(item)}
                 onSave={async (id, body) => {
                   await updateItem.mutateAsync({ id, body })
                 }}
@@ -143,6 +152,16 @@ export function InventoryPage() {
               />
             ))}
           </div>
+          {itemsQuery.hasNextPage && (
+            <button
+              type="button"
+              className={`${styles.secondary} ${styles.loadMore}`}
+              disabled={itemsQuery.isFetchingNextPage}
+              onClick={() => itemsQuery.fetchNextPage()}
+            >
+              {itemsQuery.isFetchingNextPage ? 'Loading…' : 'Load more items'}
+            </button>
+          )}
         </>
       )}
     </main>

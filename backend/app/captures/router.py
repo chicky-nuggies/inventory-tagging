@@ -156,7 +156,11 @@ async def list_category_counts(
     return await category_counts(session)
 
 
-@router.get("/items/{item_id}/image", status_code=status.HTTP_200_OK)
+@router.get(
+    "/items/{item_id}/image",
+    status_code=status.HTTP_200_OK,
+    responses={200: {"content": {"image/jpeg": {}}}},
+)
 async def get_item_image(
     item_id: int,
     session: Annotated[AsyncSession, Depends(get_db)],

@@ -1,11 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import type { components } from '../../api/schema'
 
 export type Item = components['schemas']['ItemSummary']
 export type Category = components['schemas']['Category']
 export type CategoryCount = components['schemas']['CategoryCount']
-export type ItemSort = 'newest' | 'oldest' | 'name'
+export type ItemSort = components['schemas']['ItemSort']
+
+const PAGE_SIZE = 100
 
 export interface ItemFilters {
   category: Category | null
@@ -19,23 +21,26 @@ function errorMessage(error: unknown): Error {
 }
 
 export function useItems(filters: ItemFilters) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ['items', filters.category, filters.search, filters.sort],
-    queryFn: async () => {
+    queryFn: async ({ pageParam }) => {
       const { data, error } = await api.GET('/captures/items', {
         params: {
           query: {
             category: filters.category ?? undefined,
             search: filters.search.trim() || undefined,
             sort: filters.sort,
-            limit: 100,
-            offset: 0,
+            limit: PAGE_SIZE,
+            offset: pageParam,
           },
         },
       })
       if (error) throw errorMessage(error)
       return data
     },
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, pages) =>
+      lastPage.length === PAGE_SIZE ? pages.reduce((sum, page) => sum + page.length, 0) : undefined,
   })
 }
 
