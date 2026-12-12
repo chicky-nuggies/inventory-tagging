@@ -1,0 +1,25 @@
+# Env files (keep the example)
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Node
+node_modules/
+dist/
+
+# Local data
+*.db
+*.sqlite3
+data/
+*.mp4
+
+# OS
+.DS_Store
