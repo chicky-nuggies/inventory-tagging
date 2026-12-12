@@ -1,0 +1,17 @@
+.card {
+  border: 1px solid #ddd;
+  border-radius: 0.5rem;
+  padding: 1rem;
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0.25rem;
+}
+
+.time {
+  color: #666;
+  font-variant-numeric: tabular-nums;
+}

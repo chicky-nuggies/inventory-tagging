@@ -1,6 +1,6 @@
 # Inventory tagging
 
-Turn a video of store shelves into tagged inventory items. This repo is the scaffold: a FastAPI backend, a React frontend and nothing else. The tagging pipeline comes later.
+Turn a video of clothes being taken out and shown one at a time into tagged inventory items. Upload the video on the Captures page and you get one card per item — the frame that shows it best, a name and a description. Analysis is stateless: nothing is stored, so a page refresh loses the result. Tagging needs an OpenRouter API key in `backend/.env` (see `backend/.env.example`).
 
 ```
 backend/    FastAPI, SQLAlchemy 2 async, SQLite
@@ -23,7 +23,7 @@ docker compose up --build
 ## Run without Docker
 
 ```bash
-# backend, needs uv
+# backend, needs uv and ffmpeg (FFmpeg is installed in the Docker image)
 cd backend && uv sync && uv run fastapi dev app/main.py
 
 # frontend, needs Node 22+
