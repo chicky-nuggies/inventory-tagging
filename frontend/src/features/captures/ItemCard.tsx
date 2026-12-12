@@ -12,6 +12,7 @@ export function ItemCard({ item }: { item: Item }) {
         <span className={styles.badge}>{formatSeconds(item.seconds)}</span>
       </figure>
       <div className={styles.body}>
+        <span className={styles.category}>{item.category}</span>
         <h3>{item.name}</h3>
         <p className={styles.description}>{item.description}</p>
         <p className={styles.time}>Best frame at {formatSeconds(item.seconds)}</p>

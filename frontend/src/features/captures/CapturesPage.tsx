@@ -158,10 +158,7 @@ export function CapturesPage() {
         >
           {analyze.isPending ? 'Analysing…' : 'Analyse video'}
         </button>
-        <p className={styles.note}>
-          Analysis takes about 30 seconds. Results are not saved — copying them before you leave
-          keeps them.
-        </p>
+        <p className={styles.note}>Analysis takes about 30 seconds. Found items are saved.</p>
       </div>
 
       {analyze.isPending && (
@@ -215,8 +212,8 @@ export function CapturesPage() {
                 </div>
               </div>
               <div className={styles.grid}>
-                {analyze.data.items.map((item, index) => (
-                  <ItemCard key={`${item.seconds}-${item.name}-${index}`} item={item} />
+                {analyze.data.items.map((item) => (
+                  <ItemCard key={item.id} item={item} />
                 ))}
               </div>
             </>
