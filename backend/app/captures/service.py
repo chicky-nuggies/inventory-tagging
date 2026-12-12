@@ -9,8 +9,11 @@ import instructor
 import openai
 from instructor.v2.core.errors import InstructorRetryException
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.captures.schemas import ItemCard
+from app.captures.models import Capture, Item
+from app.captures.schemas import Category, ItemCard
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -31,6 +34,10 @@ class TaggingFailedError(Exception):
 class ClothingItem(BaseModel):
     name: str = Field(description="Short name, e.g. 'grey graphic T-shirt'")
     description: str = Field(description="Colour, pattern, text or print, collar, sleeves")
+    category: Category = Field(
+        description="Category of the item: one of top, pants, outerwear, dress, "
+        "footwear, socks, accessory, other"
+    )
     best_frame_seconds: int = Field(
         description="Time of the single frame that shows this item most clearly"
     )
@@ -114,7 +121,8 @@ def _probe_duration(video_path: Path) -> float:
 PROMPT = (
     "These are frames from a video, one per second, each preceded by its timestamp. "
     "List every clothing item that is taken out and shown to the camera. "
-    "For each item, give its name, a description, and the timestamp of the one frame "
+    "For each item, give its name, a description, its category (a top, pants, outerwear, "
+    "a dress, footwear, socks, an accessory, or other), and the timestamp of the one frame "
     "that shows it best."
 )
 
@@ -157,16 +165,51 @@ def identify_items(
     return wardrobe
 
 
-def build_cards(items: list[ClothingItem], frames: list[bytes]) -> list[ItemCard]:
-    cards = []
-    for item in items:
-        frame = frames[item.best_frame_seconds]
-        cards.append(
-            ItemCard(
-                name=item.name,
-                description=item.description,
-                seconds=item.best_frame_seconds,
-                image="data:image/jpeg;base64," + base64.b64encode(frame).decode("utf-8"),
+async def save_capture(
+    session: AsyncSession, items: list[ClothingItem], frames: list[bytes]
+) -> Capture:
+    """Insert one capture and all its items in a single transaction."""
+    capture = Capture()
+    session.add(capture)
+    try:
+        for item in items:
+            capture.items.append(
+                Item(
+                    name=item.name,
+                    description=item.description,
+                    category=item.category.value,
+                    seconds=item.best_frame_seconds,
+                    # Raw frame bytes, not the base64 string used in the response.
+                    image=frames[item.best_frame_seconds],
+                )
             )
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        raise
+    # Load capture.items now, while awaited: with no items nothing touched the
+    # collection yet, so reading it later would lazy-load outside greenlet_spawn.
+    await session.refresh(capture, ["items"])
+    return capture
+
+
+async def list_saved_items(session: AsyncSession, category: Category | None = None) -> list[Item]:
+    """Saved items, newest first. The id breaks ties between same-timestamp rows."""
+    statement = select(Item).order_by(Item.created_at.desc(), Item.id.desc())
+    if category is not None:
+        statement = statement.where(Item.category == category.value)
+    return list((await session.execute(statement)).scalars().all())
+
+
+def build_cards(items: list[Item]) -> list[ItemCard]:
+    return [
+        ItemCard(
+            id=item.id,
+            name=item.name,
+            description=item.description,
+            category=Category(item.category),
+            seconds=item.seconds,
+            image="data:image/jpeg;base64," + base64.b64encode(item.image).decode("utf-8"),
         )
-    return cards
+        for item in items
+    ]

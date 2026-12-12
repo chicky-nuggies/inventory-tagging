@@ -34,8 +34,10 @@ it('shows a card for each item in the response', async () => {
       Response.json({
         items: [
           {
+            id: 7,
             name: 'grey graphic T-shirt',
             description: 'Light grey tee with red lettering',
+            category: 'top',
             seconds: 4,
             image: 'data:image/jpeg;base64,abc',
           },
@@ -48,6 +50,7 @@ it('shows a card for each item in the response', async () => {
   await uploadAndAnalyse()
 
   expect(await screen.findByText('grey graphic T-shirt')).toBeInTheDocument()
+  expect(screen.getByText('top')).toBeInTheDocument()
   expect(screen.getByText('Light grey tee with red lettering')).toBeInTheDocument()
   expect(screen.getByText('0:04')).toBeInTheDocument()
   expect(screen.getByRole('img', { name: 'Light grey tee with red lettering' })).toHaveAttribute(
@@ -94,8 +97,10 @@ it('shows the item count, copies the list and resets for another video', async (
       Response.json({
         items: [
           {
+            id: 7,
             name: 'grey graphic T-shirt',
             description: 'Light grey tee with red lettering',
+            category: 'top',
             seconds: 4,
             image: 'data:image/jpeg;base64,abc',
           },

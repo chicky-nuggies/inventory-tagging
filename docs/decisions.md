@@ -12,7 +12,7 @@ One line per decision. Newest last.
 - API types are generated from the backend OpenAPI schema (`npm run gen:api`) and committed. CI fails if they are stale.
 - Datetimes in API schemas use `UTCDatetime`, not a wildcard serializer on the base model, which would erase field types in the OpenAPI schema.
 - The frontend calls the backend under `/api`. The Vite dev proxy strips the prefix.
-- Captures are stateless: `POST /captures` returns item cards in the one response and stores nothing in the database or on disk. A page refresh loses the result. Storing captures becomes its own issue when we need it.
+- Captures and items are saved in SQLite (`capture` and `item` tables), images as BLOB columns; category is a fixed enum stored as a string, so adding a value needs no schema change.
 - Card images are inline base64 JPEG data URLs in the JSON response, so there is no file storage, cleanup, or file URL to serve through the `/api` proxy.
 - A video is tagged from frames, not sent as video: ffmpeg takes one 720px JPEG per second and each image is sent after a `t=Ns` label so the model reads the time instead of counting frames. Videos over `max_video_seconds` (120) are rejected with 422 rather than silently truncated.
 - Tagging uses Instructor with `Mode.JSON_SCHEMA`; its validator rejects a `best_frame_seconds` outside the frame range and Instructor asks the model again.

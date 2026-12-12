@@ -9,9 +9,12 @@ import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.captures.dependencies import get_instructor_client
-from app.captures.service import Wardrobe, extract_frames
+from app.captures.models import Capture, Item
+from app.captures.service import Wardrobe, extract_frames, save_capture
 from app.config import Settings, get_settings
 from app.main import create_app
 
@@ -76,7 +79,9 @@ def long_video_path(tmp_path_factory) -> Path:
 
 
 @pytest.fixture
-async def capture_client(tmp_path) -> AsyncIterator[tuple[AsyncClient, FakeInstructorClient]]:
+async def capture_client(
+    tmp_path,
+) -> AsyncIterator[tuple[AsyncClient, FakeInstructorClient, async_sessionmaker]]:
     """A client whose model is the fake, so a test can set items or an error."""
     fake = FakeInstructorClient()
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
@@ -85,7 +90,7 @@ async def capture_client(tmp_path) -> AsyncIterator[tuple[AsyncClient, FakeInstr
     app.dependency_overrides[get_instructor_client] = lambda: fake
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            yield client, fake
+            yield client, fake, app.state.sessionmaker
 
 
 def upload(path: Path) -> dict:
@@ -93,20 +98,32 @@ def upload(path: Path) -> dict:
 
 
 async def test_two_items_return_two_cards_with_their_frames(capture_client, video_path: Path):
-    client, fake = capture_client
+    client, fake, _sessionmaker = capture_client
     fake.items = [
-        {"name": "first item", "description": "shown at the start", "best_frame_seconds": 0},
-        {"name": "last item", "description": "shown at the end", "best_frame_seconds": 2},
+        {
+            "name": "first item",
+            "description": "shown at the start",
+            "category": "top",
+            "best_frame_seconds": 0,
+        },
+        {
+            "name": "last item",
+            "description": "shown at the end",
+            "category": "pants",
+            "best_frame_seconds": 2,
+        },
     ]
 
     response = await client.post("/captures", files=upload(video_path))
 
     assert response.status_code == 200
     items = response.json()["items"]
-    assert [(item["name"], item["seconds"]) for item in items] == [
-        ("first item", 0),
-        ("last item", 2),
+    assert [(item["name"], item["seconds"], item["category"]) for item in items] == [
+        ("first item", 0, "top"),
+        ("last item", 2, "pants"),
     ]
+    assert all(isinstance(item["id"], int) for item in items)
+    assert len({item["id"] for item in items}) == len(items)
     assert fake.context == {"frame_count": 3}
 
     frames = extract_frames(video_path, max_seconds=120)
@@ -116,7 +133,7 @@ async def test_two_items_return_two_cards_with_their_frames(capture_client, vide
 
 
 async def test_text_file_named_mp4_returns_422(capture_client):
-    client, _fake = capture_client
+    client, _fake, _sessionmaker = capture_client
     files = {"video": ("clip.mp4", b"this is not a video", "video/mp4")}
 
     response = await client.post("/captures", files=files)
@@ -125,7 +142,7 @@ async def test_text_file_named_mp4_returns_422(capture_client):
 
 
 async def test_video_longer_than_the_cap_returns_422(capture_client, long_video_path: Path):
-    client, _fake = capture_client
+    client, _fake, _sessionmaker = capture_client
 
     response = await client.post("/captures", files=upload(long_video_path))
 
@@ -135,7 +152,7 @@ async def test_video_longer_than_the_cap_returns_422(capture_client, long_video_
 async def test_slow_to_process_video_tells_the_user_to_use_a_shorter_one(
     capture_client, video_path: Path, monkeypatch
 ):
-    client, _fake = capture_client
+    client, _fake, _sessionmaker = capture_client
     # No real ffmpeg run finishes in a millisecond, so this forces the timeout.
     monkeypatch.setattr("app.captures.service.FFMPEG_TIMEOUT_SECONDS", 0.001)
 
@@ -146,7 +163,7 @@ async def test_slow_to_process_video_tells_the_user_to_use_a_shorter_one(
 
 
 async def test_failing_model_call_returns_502(capture_client, video_path: Path):
-    client, fake = capture_client
+    client, fake, _sessionmaker = capture_client
     fake.error = openai.APIConnectionError(
         message="model is down",
         request=httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions"),
@@ -158,7 +175,7 @@ async def test_failing_model_call_returns_502(capture_client, video_path: Path):
 
 
 async def test_no_items_returns_200_with_empty_list(capture_client, video_path: Path):
-    client, fake = capture_client
+    client, fake, _sessionmaker = capture_client
     fake.items = []
 
     response = await client.post("/captures", files=upload(video_path))
@@ -182,8 +199,162 @@ def test_wardrobe_rejects_a_frame_outside_the_range():
         Wardrobe.model_validate(
             {
                 "items": [
-                    {"name": "ghost", "description": "not in the video", "best_frame_seconds": 99}
+                    {
+                        "name": "ghost",
+                        "description": "not in the video",
+                        "category": "top",
+                        "best_frame_seconds": 99,
+                    }
                 ]
             },
             context={"frame_count": 3},
         )
+
+
+def test_wardrobe_rejects_a_category_outside_the_enum():
+    with pytest.raises(ValidationError):
+        Wardrobe.model_validate(
+            {
+                "items": [
+                    {
+                        "name": "hat",
+                        "description": "not a known category",
+                        "category": "hat",
+                        "best_frame_seconds": 0,
+                    }
+                ]
+            },
+            context={"frame_count": 3},
+        )
+
+
+async def _row_counts(sessionmaker) -> tuple[int, int]:
+    async with sessionmaker() as session:
+        captures = (await session.execute(select(Capture))).scalars().all()
+        items = (await session.execute(select(Item))).scalars().all()
+    return len(captures), len(items)
+
+
+async def test_successful_upload_saves_one_capture_and_its_items(capture_client, video_path: Path):
+    client, fake, sessionmaker = capture_client
+    fake.items = [
+        {"name": "tee", "description": "grey tee", "category": "top", "best_frame_seconds": 0},
+        {
+            "name": "jeans",
+            "description": "blue jeans",
+            "category": "pants",
+            "best_frame_seconds": 2,
+        },
+    ]
+
+    response = await client.post("/captures", files=upload(video_path))
+
+    assert response.status_code == 200
+    async with sessionmaker() as session:
+        captures = (await session.execute(select(Capture))).scalars().all()
+        items = (await session.execute(select(Item).order_by(Item.id))).scalars().all()
+    assert len(captures) == 1
+    assert [(item.name, item.category, item.capture_id) for item in items] == [
+        ("tee", "top", captures[0].id),
+        ("jeans", "pants", captures[0].id),
+    ]
+    frames = extract_frames(video_path, max_seconds=120)
+    assert items[0].image == frames[0]
+    assert items[1].image == frames[2]
+    # The upload response cards carry the saved ids and categories.
+    assert [card["id"] for card in response.json()["items"]] == [item.id for item in items]
+
+
+async def test_invalid_video_writes_nothing(capture_client):
+    client, _fake, sessionmaker = capture_client
+    files = {"video": ("clip.mp4", b"this is not a video", "video/mp4")}
+
+    response = await client.post("/captures", files=files)
+
+    assert response.status_code == 422
+    assert await _row_counts(sessionmaker) == (0, 0)
+
+
+async def test_model_failure_writes_nothing(capture_client, video_path: Path):
+    client, fake, sessionmaker = capture_client
+    fake.error = openai.APIConnectionError(
+        message="model is down",
+        request=httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions"),
+    )
+
+    response = await client.post("/captures", files=upload(video_path))
+
+    assert response.status_code == 502
+    assert await _row_counts(sessionmaker) == (0, 0)
+
+
+async def test_list_items_newest_first_and_filtered_by_category(capture_client, video_path: Path):
+    client, fake, _sessionmaker = capture_client
+    fake.items = [
+        {"name": "first", "description": "earliest", "category": "top", "best_frame_seconds": 0}
+    ]
+    assert (await client.post("/captures", files=upload(video_path))).status_code == 200
+    fake.items = [
+        {
+            "name": "second",
+            "description": "later pants",
+            "category": "pants",
+            "best_frame_seconds": 1,
+        },
+        {
+            "name": "third",
+            "description": "later top",
+            "category": "top",
+            "best_frame_seconds": 2,
+        },
+    ]
+    assert (await client.post("/captures", files=upload(video_path))).status_code == 200
+
+    response = await client.get("/captures/items")
+
+    assert response.status_code == 200
+    items = response.json()
+    assert [(item["name"], item["category"]) for item in items] == [
+        ("third", "top"),
+        ("second", "pants"),
+        ("first", "top"),
+    ]
+    assert all(item["image"].startswith("data:image/jpeg;base64,") for item in items)
+
+    tops = await client.get("/captures/items", params={"category": "top"})
+    assert [item["name"] for item in tops.json()] == ["third", "first"]
+
+    dresses = await client.get("/captures/items", params={"category": "dress"})
+    assert dresses.status_code == 200
+    assert dresses.json() == []
+
+
+async def test_failed_save_leaves_no_partial_capture(capture_client):
+    _client, _fake, sessionmaker = capture_client
+    items = Wardrobe.model_validate(
+        {
+            "items": [
+                {
+                    "name": "tee",
+                    "description": "grey tee",
+                    "category": "top",
+                    "best_frame_seconds": 0,
+                },
+                {
+                    "name": "ghost",
+                    "description": "frame does not exist below",
+                    "category": "pants",
+                    "best_frame_seconds": 2,
+                },
+            ]
+        },
+        context={"frame_count": 3},
+    ).items
+
+    async with sessionmaker() as session:
+        with pytest.raises(IndexError):
+            # Only two frames are supplied, so building the second item fails
+            # after the first one has been added to the session.
+            await save_capture(session, items, [b"first", b"second"])
+
+    assert await _row_counts(sessionmaker) == (0, 0)

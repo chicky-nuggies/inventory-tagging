@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/captures/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Items */
+        get: operations["list_items_captures_items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -72,6 +89,11 @@ export interface components {
             /** Items */
             items: components["schemas"]["ItemCard"][];
         };
+        /**
+         * Category
+         * @enum {string}
+         */
+        Category: "top" | "pants" | "outerwear" | "dress" | "footwear" | "socks" | "accessory" | "other";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -87,10 +109,13 @@ export interface components {
         };
         /** ItemCard */
         ItemCard: {
+            /** Id */
+            id: number;
             /** Name */
             name: string;
             /** Description */
             description: string;
+            category: components["schemas"]["Category"];
             /** Seconds */
             seconds: number;
             /** Image */
@@ -178,6 +203,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaptureResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_items_captures_items_get: {
+        parameters: {
+            query?: {
+                category?: components["schemas"]["Category"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemCard"][];
                 };
             };
             /** @description Validation Error */

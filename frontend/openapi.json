@@ -87,6 +87,59 @@
           }
         }
       }
+    },
+    "/captures/items": {
+      "get": {
+        "tags": [
+          "captures"
+        ],
+        "summary": "List Items",
+        "operationId": "list_items_captures_items_get",
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Category"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemCard"
+                  },
+                  "title": "Response List Items Captures Items Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -122,6 +175,20 @@
         ],
         "title": "CaptureResponse"
       },
+      "Category": {
+        "type": "string",
+        "enum": [
+          "top",
+          "pants",
+          "outerwear",
+          "dress",
+          "footwear",
+          "socks",
+          "accessory",
+          "other"
+        ],
+        "title": "Category"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -151,6 +218,10 @@
       },
       "ItemCard": {
         "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -158,6 +229,9 @@
           "description": {
             "type": "string",
             "title": "Description"
+          },
+          "category": {
+            "$ref": "#/components/schemas/Category"
           },
           "seconds": {
             "type": "integer",
@@ -170,8 +244,10 @@
         },
         "type": "object",
         "required": [
+          "id",
           "name",
           "description",
+          "category",
           "seconds",
           "image"
         ],

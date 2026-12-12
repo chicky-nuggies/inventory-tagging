@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.captures import models as captures_models  # noqa: F401  (so create_all sees the tables)
 from app.captures.router import router as captures_router
 from app.config import Settings, get_settings
 from app.database import Base, create_engine, create_sessionmaker
@@ -19,7 +20,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         configure_logging(settings.log_level)
         engine = create_engine(settings.database_url)
         app.state.sessionmaker = create_sessionmaker(engine)
-        # No migrations yet. Tables come from the models until the domain model lands.
+        # No migrations yet. Tables come from the models.
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
         yield
