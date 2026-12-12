@@ -132,6 +132,19 @@ async def test_video_longer_than_the_cap_returns_422(capture_client, long_video_
     assert response.status_code == 422
 
 
+async def test_slow_to_process_video_tells_the_user_to_use_a_shorter_one(
+    capture_client, video_path: Path, monkeypatch
+):
+    client, _fake = capture_client
+    # No real ffmpeg run finishes in a millisecond, so this forces the timeout.
+    monkeypatch.setattr("app.captures.service.FFMPEG_TIMEOUT_SECONDS", 0.001)
+
+    response = await client.post("/captures", files=upload(video_path))
+
+    assert response.status_code == 422
+    assert "shorter video" in response.json()["detail"]
+
+
 async def test_failing_model_call_returns_502(capture_client, video_path: Path):
     client, fake = capture_client
     fake.error = openai.APIConnectionError(

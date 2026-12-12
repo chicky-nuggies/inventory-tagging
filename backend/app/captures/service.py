@@ -71,7 +71,13 @@ def extract_frames(video_path: Path, max_seconds: int) -> list[bytes]:
                 capture_output=True,
                 timeout=FFMPEG_TIMEOUT_SECONDS,
             )
-        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        except subprocess.TimeoutExpired as exc:
+            # The file may be fine, just heavy (long, or 4K). Say so the user knows what to change.
+            logger.warning("ffmpeg timed out after %s seconds", FFMPEG_TIMEOUT_SECONDS)
+            raise InvalidVideoError(
+                "Processing this video took too long. Try a shorter video or a lower resolution."
+            ) from exc
+        except (OSError, subprocess.CalledProcessError) as exc:
             raise InvalidVideoError("Could not read the video file") from exc
         frame_paths = sorted(Path(frames_dir).glob("frame_*.jpg"))
         # Read the bytes now, while the temp directory still exists.
