@@ -1,14 +1,23 @@
 import base64
+import logging
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
 import instructor
+import openai
+from instructor.v2.core.errors import InstructorRetryException
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 from app.captures.schemas import ItemCard
 from app.config import Settings
+
+logger = logging.getLogger(__name__)
+
+# A corrupt upload must not hang a worker thread forever.
+FFPROBE_TIMEOUT_SECONDS = 10
+FFMPEG_TIMEOUT_SECONDS = 60
 
 
 class InvalidVideoError(Exception):
@@ -60,8 +69,9 @@ def extract_frames(video_path: Path, max_seconds: int) -> list[bytes]:
                 ],
                 check=True,
                 capture_output=True,
+                timeout=FFMPEG_TIMEOUT_SECONDS,
             )
-        except (OSError, subprocess.CalledProcessError) as exc:
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             raise InvalidVideoError("Could not read the video file") from exc
         frame_paths = sorted(Path(frames_dir).glob("frame_*.jpg"))
         # Read the bytes now, while the temp directory still exists.
@@ -88,9 +98,10 @@ def _probe_duration(video_path: Path) -> float:
             check=True,
             capture_output=True,
             text=True,
+            timeout=FFPROBE_TIMEOUT_SECONDS,
         )
         return float(result.stdout.strip())
-    except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError) as exc:
         raise InvalidVideoError("Could not read the video file") from exc
 
 
@@ -130,7 +141,12 @@ def identify_items(
             max_retries=2,
             extra_body=provider_routing,
         )
-    except Exception as exc:
+    except (InstructorRetryException, openai.APIError) as exc:
+        # A bad API key, a rate limit and exhausted validation retries all land
+        # here. Log the cause (with traceback) so they stay distinguishable in
+        # the server logs; the client only gets the generic message. Anything
+        # else is a bug in our code and propagates as a 500 instead of a 502.
+        logger.exception("Tagging model call failed")
         raise TaggingFailedError("The tagging model call failed") from exc
     return wardrobe
 

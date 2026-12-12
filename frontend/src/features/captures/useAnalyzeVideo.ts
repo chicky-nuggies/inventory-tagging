@@ -14,7 +14,13 @@ export function useAnalyzeVideo() {
           return formData
         },
       })
-      if (error) throw new Error('Video analysis failed. Please try again.')
+      if (error) {
+        // Show the server detail when there is one (e.g. a 422 saying the
+        // video is too long). Retrying that will not help, so a generic
+        // "try again" message would be misleading.
+        const detail = (error as { detail?: unknown }).detail
+        throw new Error(typeof detail === 'string' ? detail : 'Analysis failed. Please try again.')
+      }
       return data
     },
   })

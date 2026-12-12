@@ -28,7 +28,7 @@ export function CapturesPage() {
         {analyze.isPending ? 'Analysing…' : 'Analyse video'}
       </button>
       {analyze.isPending && <p>Analysing the video. This takes about 30 seconds.</p>}
-      {analyze.isError && <p role="alert">Analysis failed. Please try again.</p>}
+      {analyze.isError && <p role="alert">{analyze.error.message}</p>}
       {analyze.data &&
         (analyze.data.items.length > 0 ? (
           <div className={styles.grid}>

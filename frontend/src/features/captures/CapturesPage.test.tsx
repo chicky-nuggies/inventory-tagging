@@ -56,6 +56,20 @@ it('shows a card for each item in the response', async () => {
   )
 })
 
+it('shows the server detail for a 422 instead of a generic retry message', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({ detail: 'Video is longer than 120 seconds' }, { status: 422 }),
+    ),
+  )
+  renderPage()
+
+  await uploadAndAnalyse()
+
+  expect(await screen.findByText('Video is longer than 120 seconds')).toBeInTheDocument()
+})
+
 it('shows an error when the backend fails', async () => {
   vi.stubGlobal(
     'fetch',

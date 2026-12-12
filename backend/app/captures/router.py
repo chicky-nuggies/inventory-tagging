@@ -29,10 +29,13 @@ def create_capture(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> CaptureResponse:
     suffix = Path(video.filename or "video").suffix or ".mp4"
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        shutil.copyfileobj(video.file, tmp)
-        video_path = Path(tmp.name)
+    video_path: Path | None = None
     try:
+        # Inside the try so a failed copy (e.g. the client disconnects) still
+        # deletes the temp file in the finally below.
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+            video_path = Path(tmp.name)
+            shutil.copyfileobj(video.file, tmp)
         frames = extract_frames(video_path, settings.max_video_seconds)
         wardrobe = identify_items(instructor_client, frames, settings)
         return CaptureResponse(items=build_cards(wardrobe.items, frames))
@@ -43,4 +46,5 @@ def create_capture(
     except TaggingFailedError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     finally:
-        video_path.unlink(missing_ok=True)
+        if video_path is not None:
+            video_path.unlink(missing_ok=True)

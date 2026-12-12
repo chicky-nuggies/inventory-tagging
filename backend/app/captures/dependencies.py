@@ -9,7 +9,9 @@ from app.config import Settings, get_settings
 def get_instructor_client(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> instructor.Instructor:
-    # Instructor does not read the environment, so pass the key from settings.
+    # Pass the key from settings. If it is empty, Instructor falls back to the
+    # OPENROUTER_API_KEY environment variable; with neither set, building the
+    # client raises and the request gets a 502.
     # The pinned provider routing is sent with each request in service.identify_items,
     # where the request itself is built.
     try:

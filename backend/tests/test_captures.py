@@ -3,6 +3,8 @@ import subprocess
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import httpx
+import openai
 import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
@@ -132,7 +134,10 @@ async def test_video_longer_than_the_cap_returns_422(capture_client, long_video_
 
 async def test_failing_model_call_returns_502(capture_client, video_path: Path):
     client, fake = capture_client
-    fake.error = RuntimeError("model is down")
+    fake.error = openai.APIConnectionError(
+        message="model is down",
+        request=httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions"),
+    )
 
     response = await client.post("/captures", files=upload(video_path))
 
@@ -149,7 +154,10 @@ async def test_no_items_returns_200_with_empty_list(capture_client, video_path: 
     assert response.json() == {"items": []}
 
 
-def test_missing_api_key_is_a_502_when_building_the_client():
+def test_missing_api_key_is_a_502_when_building_the_client(monkeypatch):
+    # An exported OPENROUTER_API_KEY would let Instructor build a client even
+    # with an empty settings key, so clear it for this test.
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     with pytest.raises(HTTPException) as exc_info:
         get_instructor_client(Settings(openrouter_api_key=""))
 
