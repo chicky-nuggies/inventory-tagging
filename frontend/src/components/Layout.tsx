@@ -28,6 +28,14 @@ export function Layout() {
             >
               Captures
             </NavLink>
+            <NavLink
+              to="/inventory"
+              className={({ isActive }) =>
+                isActive ? `${styles.link} ${styles.active}` : styles.link
+              }
+            >
+              Inventory
+            </NavLink>
           </nav>
           <span className={styles.status}>
             <HealthStatus />

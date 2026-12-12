@@ -1,6 +1,6 @@
 # Inventory tagging
 
-Turn a video of clothes being taken out and shown one at a time into tagged inventory items. Upload the video on the Captures page and you get one card per item — the frame that shows it best, a name, a description and a category. Items are saved in SQLite with their category, though there is no saved-items page yet, so a page refresh still loses the on-screen result. Tagging needs an OpenRouter API key in `backend/.env` (see `backend/.env.example`).
+Turn a video of clothes being taken out and shown one at a time into tagged inventory items. Upload the video on the Captures page and you get one card per item — the frame that shows it best, a name, a description and a category. Items are saved in SQLite with their category and listed on the Inventory page, where they can be searched, filtered, edited and deleted. Tagging needs an OpenRouter API key in `backend/.env` (see `backend/.env.example`).
 
 ```
 backend/    FastAPI, SQLAlchemy 2 async, SQLite

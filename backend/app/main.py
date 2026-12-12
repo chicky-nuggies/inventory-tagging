@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.captures import models as captures_models  # noqa: F401  (so create_all sees the tables)
 from app.captures.router import router as captures_router
 from app.config import Settings, get_settings
-from app.database import Base, create_engine, create_sessionmaker
+from app.database import Base, add_item_updated_at_if_missing, create_engine, create_sessionmaker
 from app.health.router import router as health_router
 from app.logging import configure_logging
 from app.tracing import create_langfuse_client
@@ -25,9 +25,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # a long-running server otherwise sends them from the background.
         langfuse_client = create_langfuse_client(settings)
         app.state.langfuse = langfuse_client
-        # No migrations yet. Tables come from the models.
+        # No migrations yet. Tables come from the models; the one column added
+        # after the first release is patched in if it is missing.
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(add_item_updated_at_if_missing)
         try:
             yield
         finally:
