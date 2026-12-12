@@ -8,6 +8,8 @@ from typing import Any
 import instructor
 import openai
 from instructor.v2.core.errors import InstructorRetryException
+from langfuse import Langfuse
+from langfuse.media import LangfuseMedia
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -127,15 +129,42 @@ PROMPT = (
 )
 
 
+def _usage_details(completion: Any) -> dict[str, int]:
+    """Token counts from the provider response, in Langfuse usage_details keys."""
+    usage = getattr(completion, "usage", None)
+    if usage is None:
+        return {}
+    prompt_tokens = getattr(usage, "prompt_tokens", None) or getattr(usage, "input_tokens", None)
+    completion_tokens = getattr(usage, "completion_tokens", None) or getattr(
+        usage, "output_tokens", None
+    )
+    total_tokens = getattr(usage, "total_tokens", None)
+    details: dict[str, int] = {}
+    if prompt_tokens is not None:
+        details["input_tokens"] = prompt_tokens
+    if completion_tokens is not None:
+        details["output_tokens"] = completion_tokens
+    if total_tokens is not None:
+        details["total_tokens"] = total_tokens
+    elif prompt_tokens is not None and completion_tokens is not None:
+        details["total_tokens"] = prompt_tokens + completion_tokens
+    return details
+
+
 def identify_items(
-    client: instructor.Instructor, frames: list[bytes], settings: Settings
+    client: instructor.Instructor, frames: list[bytes], settings: Settings, langfuse: Langfuse
 ) -> Wardrobe:
     # Each image is labelled with its time so the model does not have to count frames.
     content: list[Any] = [PROMPT]
+    # The same frames for the trace, as media Langfuse uploads and renders in the UI.
+    # Input is set explicitly so no settings (API key) or raw request kwargs are traced.
+    trace_content: list[Any] = [{"type": "text", "text": PROMPT}]
     for second, frame in enumerate(frames):
         content.append(f"t={second}s")
         data_url = "data:image/jpeg;base64," + base64.b64encode(frame).decode("utf-8")
         content.append(instructor.Image.from_base64(data_url))
+        trace_content.append({"type": "text", "text": f"t={second}s"})
+        trace_content.append(LangfuseMedia(content_bytes=frame, content_type="image/jpeg"))
 
     # Sent with every request so OpenRouter only uses the pinned provider.
     # require_parameters stops OpenRouter from silently dropping the structured-output settings.
@@ -147,21 +176,41 @@ def identify_items(
         }
     }
 
-    try:
-        wardrobe, _completion = client.create_with_completion(
-            response_model=Wardrobe,
-            messages=[{"role": "user", "content": content}],
-            context={"frame_count": len(frames)},
-            max_retries=2,
-            extra_body=provider_routing,
+    with langfuse.start_as_current_observation(
+        as_type="generation",
+        name="identify-clothing-items",
+        model=settings.openrouter_model,
+        input=[{"role": "user", "content": trace_content}],
+        metadata={
+            "frame_count": len(frames),
+            "provider": settings.openrouter_provider,
+            "max_retries": 2,
+        },
+    ) as generation:
+        # Instructor owns the underlying OpenAI client (from_provider), so the
+        # langfuse.openai drop-in cannot be used here; this generation carries
+        # the model and the usage from the completion Instructor returns.
+        # Instructor may retry internally: only the returned attempt is traced.
+        try:
+            wardrobe, completion = client.create_with_completion(
+                response_model=Wardrobe,
+                messages=[{"role": "user", "content": content}],
+                context={"frame_count": len(frames)},
+                max_retries=2,
+                extra_body=provider_routing,
+            )
+        except (InstructorRetryException, openai.APIError) as exc:
+            # A bad API key, a rate limit and exhausted validation retries all land
+            # here. Log the cause (with traceback) so they stay distinguishable in
+            # the server logs; the client only gets the generic message. Anything
+            # else is a bug in our code and propagates as a 500 instead of a 502.
+            # Raising inside the observation marks this generation as an error.
+            logger.exception("Tagging model call failed")
+            raise TaggingFailedError("The tagging model call failed") from exc
+        generation.update(
+            output=wardrobe.model_dump(mode="json"),
+            usage_details=_usage_details(completion),
         )
-    except (InstructorRetryException, openai.APIError) as exc:
-        # A bad API key, a rate limit and exhausted validation retries all land
-        # here. Log the cause (with traceback) so they stay distinguishable in
-        # the server logs; the client only gets the generic message. Anything
-        # else is a bug in our code and propagates as a 500 instead of a 502.
-        logger.exception("Tagging model call failed")
-        raise TaggingFailedError("The tagging model call failed") from exc
     return wardrobe
 
 

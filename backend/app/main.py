@@ -10,6 +10,7 @@ from app.config import Settings, get_settings
 from app.database import Base, create_engine, create_sessionmaker
 from app.health.router import router as health_router
 from app.logging import configure_logging
+from app.tracing import create_langfuse_client
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -20,11 +21,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         configure_logging(settings.log_level)
         engine = create_engine(settings.database_url)
         app.state.sessionmaker = create_sessionmaker(engine)
+        # One Langfuse client per app. shutdown() flushes buffered traces at exit;
+        # a long-running server otherwise sends them from the background.
+        langfuse_client = create_langfuse_client(settings)
+        app.state.langfuse = langfuse_client
         # No migrations yet. Tables come from the models.
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-        yield
-        await engine.dispose()
+        try:
+            yield
+        finally:
+            await engine.dispose()
+            langfuse_client.shutdown()
 
     app = FastAPI(title="Inventory Tagging", lifespan=lifespan)
     app.add_middleware(
