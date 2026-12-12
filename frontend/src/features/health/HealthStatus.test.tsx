@@ -20,7 +20,7 @@ it('shows the backend status', async () => {
     vi.fn(async () => Response.json({ status: 'ok' })),
   )
   renderStatus()
-  expect(await screen.findByText('Backend status: ok')).toBeInTheDocument()
+  expect(await screen.findByText(/Backend reachable · ok/)).toBeInTheDocument()
 })
 
 it('shows an error when the backend fails', async () => {
