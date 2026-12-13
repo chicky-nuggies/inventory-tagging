@@ -80,6 +80,10 @@ def extract_frames(video_path: Path, max_seconds: int) -> list[bytes]:
             subprocess.run(
                 [
                     "ffmpeg",
+                    # Before -i so it limits the decoder: each decoder thread holds its own
+                    # frame buffers, and a 4K HEVC decode can exhaust a 512 MB server.
+                    "-threads",
+                    "1",
                     "-i",
                     str(video_path),
                     "-vf",
