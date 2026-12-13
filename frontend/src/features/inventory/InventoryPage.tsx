@@ -2,34 +2,27 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { InventoryItemCard } from './InventoryItemCard'
 import {
-  useCategoryCounts,
   useDeleteCapture,
   useDeleteItem,
   useItems,
   useUpdateItem,
-  type Category,
   type Item,
   type ItemSort,
 } from './useItems'
 import styles from './InventoryPage.module.css'
 
 export function InventoryPage() {
-  const [category, setCategory] = useState<Category | null>(null)
   const [search, setSearch] = useState('')
   // Best match ranks search results; with no search the API lists newest first.
   const [sort, setSort] = useState<ItemSort>('relevance')
 
-  const itemsQuery = useItems({ category, search, sort })
-  const countsQuery = useCategoryCounts()
+  const itemsQuery = useItems({ search, sort })
   const updateItem = useUpdateItem()
   const deleteItem = useDeleteItem()
   const deleteCapture = useDeleteCapture()
 
-  const counts = countsQuery.data ?? []
-  const total = counts.reduce((sum, row) => sum + row.count, 0)
-  const categories = counts.map((row) => row.category)
   const items = itemsQuery.data?.pages.flatMap((page) => page) ?? []
-  const noFilters = category === null && search.trim() === ''
+  const noFilters = search.trim() === ''
 
   // A failed mutation is shown only on the card(s) it was aimed at.
   function errorForItem(item: Item): string | null {
@@ -70,28 +63,6 @@ export function InventoryPage() {
         </label>
       </div>
 
-      <div className={styles.chips} aria-label="Filter by category">
-        <button
-          type="button"
-          className={`${styles.chip} ${category === null ? styles.chipActive : ''}`}
-          aria-pressed={category === null}
-          onClick={() => setCategory(null)}
-        >
-          All ({total})
-        </button>
-        {counts.map((row) => (
-          <button
-            key={row.category}
-            type="button"
-            className={`${styles.chip} ${category === row.category ? styles.chipActive : ''}`}
-            aria-pressed={category === row.category}
-            onClick={() => setCategory(row.category)}
-          >
-            {row.category} ({row.count})
-          </button>
-        ))}
-      </div>
-
       {itemsQuery.isPending && (
         <p role="status" aria-live="polite">
           Loading inventory…
@@ -106,7 +77,7 @@ export function InventoryPage() {
 
       {!itemsQuery.isPending && !itemsQuery.isError && items.length === 0 && (
         <div className={styles.empty}>
-          {total === 0 && noFilters ? (
+          {noFilters ? (
             <>
               <p>No items saved yet.</p>
               <p>Upload a video on the Captures page and what the model finds lands here.</p>
@@ -121,7 +92,6 @@ export function InventoryPage() {
                 type="button"
                 className={styles.secondary}
                 onClick={() => {
-                  setCategory(null)
                   setSearch('')
                 }}
               >
@@ -136,14 +106,13 @@ export function InventoryPage() {
         <>
           <p className={styles.count}>
             {items.length} {items.length === 1 ? 'item' : 'items'}
-            {noFilters ? '' : ' matching'} · {total} saved in total
+            {noFilters ? '' : ' matching'}
           </p>
           <div className={styles.grid}>
             {items.map((item) => (
               <InventoryItemCard
                 key={item.id}
                 item={item}
-                categories={categories}
                 saving={updateItem.isPending}
                 error={errorForItem(item)}
                 onSave={async (id, body) => {

@@ -91,31 +91,31 @@ _CREATE_STATEMENTS = [
     # porter stems words so "checked" finds "check" and "shirts" finds "shirt".
     """
     CREATE VIRTUAL TABLE item_search USING fts5(
-        name, category, description,
+        name, description,
         content='item', content_rowid='id',
         tokenize='porter unicode61 remove_diacritics 2'
     )
     """,
     """
     CREATE TRIGGER item_search_after_insert AFTER INSERT ON item BEGIN
-        INSERT INTO item_search(rowid, name, category, description)
-        VALUES (new.id, new.name, new.category, new.description);
+        INSERT INTO item_search(rowid, name, description)
+        VALUES (new.id, new.name, new.description);
     END
     """,
     # Without this, a deleted item's words stay indexed under its id, and SQLite
     # can give that id to the next item.
     """
     CREATE TRIGGER item_search_after_delete AFTER DELETE ON item BEGIN
-        INSERT INTO item_search(item_search, rowid, name, category, description)
-        VALUES ('delete', old.id, old.name, old.category, old.description);
+        INSERT INTO item_search(item_search, rowid, name, description)
+        VALUES ('delete', old.id, old.name, old.description);
     END
     """,
     """
     CREATE TRIGGER item_search_after_update AFTER UPDATE ON item BEGIN
-        INSERT INTO item_search(item_search, rowid, name, category, description)
-        VALUES ('delete', old.id, old.name, old.category, old.description);
-        INSERT INTO item_search(rowid, name, category, description)
-        VALUES (new.id, new.name, new.category, new.description);
+        INSERT INTO item_search(item_search, rowid, name, description)
+        VALUES ('delete', old.id, old.name, old.description);
+        INSERT INTO item_search(rowid, name, description)
+        VALUES (new.id, new.name, new.description);
     END
     """,
     # Index the items saved before the index existed.

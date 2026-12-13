@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { formatSeconds } from '../captures/formatSeconds'
-import type { Category, Item } from './useItems'
+import type { Item } from './useItems'
 import styles from './InventoryItemCard.module.css'
 
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? '/api'
@@ -15,20 +15,15 @@ function formatDate(iso: string): string {
 
 interface InventoryItemCardProps {
   item: Item
-  categories: Category[]
   saving: boolean
   error: string | null
-  onSave: (
-    id: number,
-    body: { name: string; description: string; category: Category },
-  ) => Promise<void>
+  onSave: (id: number, body: { name: string; description: string }) => Promise<void>
   onDeleteItem: (id: number) => void
   onDeleteCapture: (captureId: number) => void
 }
 
 export function InventoryItemCard({
   item,
-  categories,
   saving,
   error,
   onSave,
@@ -40,7 +35,6 @@ export function InventoryItemCard({
   const [confirmingCaptureDelete, setConfirmingCaptureDelete] = useState(false)
   const [name, setName] = useState(item.name)
   const [description, setDescription] = useState(item.description)
-  const [category, setCategory] = useState<Category>(item.category)
 
   const edited = item.updated_at !== item.created_at
 
@@ -57,7 +51,6 @@ export function InventoryItemCard({
       <div className={styles.body}>
         {!editing ? (
           <>
-            <span className={styles.category}>{item.category}</span>
             <h3>{item.name}</h3>
             <p className={styles.description}>{item.description}</p>
             <p className={styles.meta}>
@@ -93,7 +86,6 @@ export function InventoryItemCard({
                   onClick={() => {
                     setName(item.name)
                     setDescription(item.description)
-                    setCategory(item.category)
                     setEditing(true)
                   }}
                 >
@@ -123,19 +115,6 @@ export function InventoryItemCard({
                 onChange={(event) => setDescription(event.target.value)}
               />
             </label>
-            <label className={styles.field}>
-              Category
-              <select
-                value={category}
-                onChange={(event) => setCategory(event.target.value as Category)}
-              >
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
             {error && <p className={styles.error}>{error}</p>}
             <div className={styles.actions}>
               <button
@@ -147,7 +126,6 @@ export function InventoryItemCard({
                     await onSave(item.id, {
                       name: name.trim(),
                       description: description.trim(),
-                      category,
                     })
                     setEditing(false)
                   } catch {

@@ -97,22 +97,6 @@
         "operationId": "list_items_captures_items_get",
         "parameters": [
           {
-            "name": "category",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/Category"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Category"
-            }
-          },
-          {
             "name": "search",
             "in": "query",
             "required": false,
@@ -182,31 +166,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/captures/items/counts": {
-      "get": {
-        "tags": [
-          "captures"
-        ],
-        "summary": "List Category Counts",
-        "operationId": "list_category_counts_captures_items_counts_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/CategoryCount"
-                  },
-                  "type": "array",
-                  "title": "Response List Category Counts Captures Items Counts Get"
                 }
               }
             }
@@ -409,37 +368,6 @@
         ],
         "title": "CaptureResponse"
       },
-      "Category": {
-        "type": "string",
-        "enum": [
-          "top",
-          "pants",
-          "outerwear",
-          "dress",
-          "footwear",
-          "socks",
-          "accessory",
-          "other"
-        ],
-        "title": "Category"
-      },
-      "CategoryCount": {
-        "properties": {
-          "category": {
-            "$ref": "#/components/schemas/Category"
-          },
-          "count": {
-            "type": "integer",
-            "title": "Count"
-          }
-        },
-        "type": "object",
-        "required": [
-          "category",
-          "count"
-        ],
-        "title": "CategoryCount"
-      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -481,9 +409,6 @@
             "type": "string",
             "title": "Description"
           },
-          "category": {
-            "$ref": "#/components/schemas/Category"
-          },
           "seconds": {
             "type": "integer",
             "title": "Seconds"
@@ -498,7 +423,6 @@
           "id",
           "name",
           "description",
-          "category",
           "seconds",
           "image"
         ],
@@ -532,9 +456,6 @@
             "type": "string",
             "title": "Description"
           },
-          "category": {
-            "$ref": "#/components/schemas/Category"
-          },
           "seconds": {
             "type": "integer",
             "title": "Seconds"
@@ -554,7 +475,6 @@
           "capture_id",
           "name",
           "description",
-          "category",
           "seconds",
           "created_at",
           "updated_at"
@@ -585,16 +505,6 @@
               }
             ],
             "title": "Description"
-          },
-          "category": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Category"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "type": "object",

@@ -40,39 +40,6 @@
   flex: 1 1 16rem;
 }
 
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 1.25rem;
-}
-
-.chip {
-  min-height: 2.5rem;
-  padding: 0.4rem 0.875rem;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.chip:hover {
-  background: var(--accent-soft);
-}
-
-.chipActive {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
-}
-
-.chipActive:hover {
-  background: var(--accent-dark);
-}
-
 .count {
   margin-top: 1.25rem;
   color: var(--muted);

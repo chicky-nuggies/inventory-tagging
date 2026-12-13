@@ -23,15 +23,10 @@ async def search_client(tmp_path) -> AsyncIterator[tuple[AsyncClient, async_sess
             yield client, app.state.sessionmaker
 
 
-async def _save(sessionmaker: async_sessionmaker, *items: tuple[str, str, str]) -> None:
-    """Save one capture with items given as (name, category, description)."""
+async def _save(sessionmaker: async_sessionmaker, *items: tuple[str, str]) -> None:
+    """Save one capture with items given as (name, description)."""
     wardrobe = Wardrobe.model_validate(
-        {
-            "items": [
-                {"name": n, "category": c, "description": d, "best_frame_seconds": 0}
-                for n, c, d in items
-            ]
-        },
+        {"items": [{"name": n, "description": d, "best_frame_seconds": 0} for n, d in items]},
         context={"frame_count": 1},
     )
     async with sessionmaker() as session:
@@ -48,8 +43,8 @@ async def test_a_spelling_variant_finds_the_other_spelling(search_client):
     client, sessionmaker = search_client
     await _save(
         sessionmaker,
-        ("grey graphic T-shirt", "top", "Heather-grey crew neck"),
-        ("black T-shirt", "top", "Plain black crew neck"),
+        ("grey graphic T-shirt", "Heather-grey crew neck"),
+        ("black T-shirt", "Plain black crew neck"),
     )
 
     assert await _names(client, search="gray") == ["grey graphic T-shirt"]
@@ -61,8 +56,8 @@ async def test_t_shirt_synonyms_find_a_t_shirt(search_client, query: str):
     client, sessionmaker = search_client
     await _save(
         sessionmaker,
-        ("black T-shirt", "top", "Plain black crew neck"),
-        ("blue plaid shirt", "top", "Button-up with a collar"),
+        ("black T-shirt", "Plain black crew neck"),
+        ("blue plaid shirt", "Button-up with a collar"),
     )
 
     assert await _names(client, search=query) == ["black T-shirt"]
@@ -72,8 +67,8 @@ async def test_a_t_in_t_shirt_does_not_match_every_word_starting_with_t(search_c
     client, sessionmaker = search_client
     await _save(
         sessionmaker,
-        ("black T-shirt", "top", "Plain"),
-        ("tan shirt", "top", "Tone on tone"),
+        ("black T-shirt", "Plain"),
+        ("tan shirt", "Tone on tone"),
     )
 
     assert await _names(client, search="t-shirt") == ["black T-shirt"]
@@ -81,7 +76,7 @@ async def test_a_t_in_t_shirt_does_not_match_every_word_starting_with_t(search_c
 
 async def test_the_last_word_matches_as_a_prefix_while_typing(search_client):
     client, sessionmaker = search_client
-    await _save(sessionmaker, ("brown jacket", "outerwear", "Camp collar"))
+    await _save(sessionmaker, ("brown jacket", "Camp collar"))
 
     assert await _names(client, search="brown jack") == ["brown jacket"]
     # Only the last word is a prefix: a finished earlier word must match whole.
@@ -92,12 +87,12 @@ async def test_every_word_must_match(search_client):
     client, sessionmaker = search_client
     await _save(
         sessionmaker,
-        ("black T-shirt", "top", "Plain"),
-        ("black trousers", "pants", "Slim fit"),
+        ("black T-shirt", "Plain"),
+        ("black trousers", "Slim fit"),
     )
 
     assert await _names(client, search="black trousers") == ["black trousers"]
-    # "pants" is a synonym of "trousers" and also the category.
+    # "pants" is a synonym of "trousers".
     assert await _names(client, search="black pants") == ["black trousers"]
 
 
@@ -105,12 +100,12 @@ async def test_a_word_in_the_name_ranks_above_the_same_word_in_a_description(sea
     client, sessionmaker = search_client
     await _save(
         sessionmaker,
-        ("plain shirt", "top", "Worn with green trousers"),
-        ("green shirt", "top", "Sage"),
+        ("plain shirt", "Worn with green trousers"),
+        ("green shirt", "Sage"),
         # Filler without "green", so the word is rare enough for BM25 to weigh it.
-        ("red scarf", "accessory", "Wool"),
-        ("blue sock", "socks", "Cotton"),
-        ("white cap", "accessory", "Cotton"),
+        ("red scarf", "Wool"),
+        ("blue sock", "Cotton"),
+        ("white cap", "Cotton"),
     )
 
     assert await _names(client, search="green", sort="relevance") == [
@@ -123,10 +118,10 @@ async def test_a_name_match_ranks_above_a_rarer_synonym_in_a_description(search_
     client, sessionmaker = search_client
     await _save(
         sessionmaker,
-        ("black T-shirt", "top", "Plain crew neck"),
-        ("grey T-shirt", "top", "Crew neck"),
+        ("black T-shirt", "Plain crew neck"),
+        ("grey T-shirt", "Crew neck"),
         # "tee" is rarer than "t shirt" here, so plain BM25 scores this item highest.
-        ("brown overshirt", "outerwear", "Layered over a black tee"),
+        ("brown overshirt", "Layered over a black tee"),
     )
 
     names = await _names(client, search="tee", sort="relevance")
@@ -136,27 +131,16 @@ async def test_a_name_match_ranks_above_a_rarer_synonym_in_a_description(search_
 
 async def test_relevance_without_a_search_lists_newest_first(search_client):
     client, sessionmaker = search_client
-    await _save(sessionmaker, ("black T-shirt", "top", "Plain"))
-    await _save(sessionmaker, ("red scarf", "accessory", "Wool"))
+    await _save(sessionmaker, ("black T-shirt", "Plain"))
+    await _save(sessionmaker, ("red scarf", "Wool"))
 
     assert await _names(client, sort="relevance") == ["red scarf", "black T-shirt"]
-
-
-async def test_query_and_category_filter_combine(search_client):
-    client, sessionmaker = search_client
-    await _save(
-        sessionmaker,
-        ("black T-shirt", "top", "Plain"),
-        ("black socks", "socks", "Ankle"),
-    )
-
-    assert await _names(client, search="black", category="socks") == ["black socks"]
 
 
 @pytest.mark.parametrize("query", ['"', "*", "(", "-", ":", "it's", 'NOT "x', "AND OR"])
 async def test_search_syntax_in_the_query_never_errors(search_client, query: str):
     client, sessionmaker = search_client
-    await _save(sessionmaker, ("black T-shirt", "top", "Plain"))
+    await _save(sessionmaker, ("black T-shirt", "Plain"))
 
     response = await client.get("/captures/items", params={"search": query})
 
@@ -165,19 +149,19 @@ async def test_search_syntax_in_the_query_never_errors(search_client, query: str
 
 async def test_a_search_without_words_matches_nothing(search_client):
     client, sessionmaker = search_client
-    await _save(sessionmaker, ("black T-shirt", "top", "Plain"), ("red scarf", "accessory", "Wool"))
+    await _save(sessionmaker, ("black T-shirt", "Plain"), ("red scarf", "Wool"))
 
     assert await _names(client, search="!!!") == []
 
 
 async def test_a_deleted_item_is_not_found_under_a_reused_id(search_client):
     client, sessionmaker = search_client
-    await _save(sessionmaker, ("red scarf", "accessory", "Wool"))
+    await _save(sessionmaker, ("red scarf", "Wool"))
     async with sessionmaker() as session:
         await session.execute(delete(Capture))
         await session.commit()
     # SQLite gives the next row the highest id plus one, so this reuses the scarf's id.
-    await _save(sessionmaker, ("blue sock", "socks", "Cotton"))
+    await _save(sessionmaker, ("blue sock", "Cotton"))
 
     assert await _names(client, search="scarf") == []
     assert await _names(client, search="sock") == ["blue sock"]
@@ -196,7 +180,6 @@ async def test_items_saved_before_the_index_existed_are_searchable(tmp_path):
                     Item(
                         name="grey T-shirt",
                         description="Plain",
-                        category="top",
                         seconds=0,
                         image=b"frame",
                     )

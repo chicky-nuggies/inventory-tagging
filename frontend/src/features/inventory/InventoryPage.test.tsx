@@ -10,7 +10,6 @@ interface Summary {
   capture_id: number
   name: string
   description: string
-  category: string
   seconds: number
   created_at: string
   updated_at: string
@@ -21,7 +20,6 @@ const TEE: Summary = {
   capture_id: 10,
   name: 'grey graphic T-shirt',
   description: 'Light grey tee with red lettering',
-  category: 'top',
   seconds: 4,
   created_at: '2026-12-11T10:00:00Z',
   updated_at: '2026-12-11T10:00:00Z',
@@ -32,13 +30,10 @@ const JEANS: Summary = {
   capture_id: 10,
   name: 'blue jeans',
   description: 'Blue denim jeans',
-  category: 'pants',
   seconds: 9,
   created_at: '2026-12-10T10:00:00Z',
   updated_at: '2026-12-10T10:00:00Z',
 }
-
-const CATEGORIES = ['top', 'pants', 'outerwear', 'dress', 'footwear', 'socks', 'accessory', 'other']
 
 interface RecordedCall {
   method: string
@@ -49,13 +44,6 @@ interface RecordedCall {
 
 let state: Summary[] = []
 let calls: RecordedCall[] = []
-
-function counts() {
-  return CATEGORIES.map((category) => ({
-    category,
-    count: state.filter((item) => item.category === category).length,
-  }))
-}
 
 function stubFetch(initial: Summary[]) {
   state = initial.map((item) => ({ ...item }))
@@ -78,9 +66,7 @@ function stubFetch(initial: Summary[]) {
           headers: { 'content-type': 'image/jpeg' },
         })
       }
-      if (url.pathname.endsWith('/captures/items/counts')) return Response.json(counts())
       if (url.pathname.endsWith('/captures/items')) {
-        const category = url.searchParams.get('category')
         const search = url.searchParams.get('search')?.toLowerCase() ?? ''
         const sort = url.searchParams.get('sort') ?? 'newest'
         const limit = Number(url.searchParams.get('limit') ?? 100)
@@ -88,10 +74,9 @@ function stubFetch(initial: Summary[]) {
         const filtered = state
           .filter(
             (item) =>
-              (!category || item.category === category) &&
-              (!search ||
-                item.name.toLowerCase().includes(search) ||
-                item.description.toLowerCase().includes(search)),
+              !search ||
+              item.name.toLowerCase().includes(search) ||
+              item.description.toLowerCase().includes(search),
           )
           .sort((a, b) =>
             sort === 'name'
@@ -147,25 +132,17 @@ it('shows saved items with images from the image endpoint', async () => {
 
   expect(await screen.findByText('grey graphic T-shirt')).toBeInTheDocument()
   expect(screen.getByText('blue jeans')).toBeInTheDocument()
-  expect(screen.getByText('top (1)')).toBeInTheDocument()
-  expect(screen.getByText('pants (1)')).toBeInTheDocument()
   const image = screen.getByRole('img', { name: 'Light grey tee with red lettering' })
   expect(image.getAttribute('src')).toContain('/captures/items/1/image')
   expect(screen.getByText(/Added 11 Dec 2026/)).toBeInTheDocument()
 })
 
-it('filters by category chip and by search text via the API', async () => {
+it('filters by search text via the API', async () => {
   stubFetch([TEE, JEANS])
   renderPage()
   const user = userEvent.setup()
   await screen.findByText('grey graphic T-shirt')
 
-  await user.click(screen.getByRole('button', { name: 'pants (1)' }))
-  await waitFor(() => expect(screen.queryByText('grey graphic T-shirt')).not.toBeInTheDocument())
-  expect(screen.getByText('blue jeans')).toBeInTheDocument()
-  expect(calls.some((call) => call.search.includes('category=pants'))).toBe(true)
-
-  await user.click(screen.getByRole('button', { name: 'All (2)' }))
   await user.type(screen.getByLabelText('Search inventory'), 'graphic')
   await waitFor(() => expect(screen.queryByText('blue jeans')).not.toBeInTheDocument())
   expect(screen.getByText('grey graphic T-shirt')).toBeInTheDocument()
@@ -182,7 +159,6 @@ it('edits an item inline and PATCHes the change', async () => {
   const nameInput = screen.getByLabelText('Name')
   await user.clear(nameInput)
   await user.type(nameInput, 'renamed tee')
-  await user.selectOptions(screen.getByLabelText('Category'), 'other')
   await user.click(screen.getByRole('button', { name: 'Save' }))
 
   expect(await screen.findByText('renamed tee')).toBeInTheDocument()
@@ -191,7 +167,6 @@ it('edits an item inline and PATCHes the change', async () => {
   expect(patch?.body).toEqual({
     name: 'renamed tee',
     description: 'Light grey tee with red lettering',
-    category: 'other',
   })
   expect(screen.getByText(/edited 12 Dec 2026/)).toBeInTheDocument()
 })

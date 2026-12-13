@@ -12,7 +12,8 @@ One line per decision. Newest last.
 - API types are generated from the backend OpenAPI schema (`npm run gen:api`) and committed. CI fails if they are stale.
 - Datetimes in API schemas use `UTCDatetime`, not a wildcard serializer on the base model, which would erase field types in the OpenAPI schema.
 - The frontend calls the backend under `/api`. The Vite dev proxy strips the prefix.
-- Captures and items are saved in SQLite (`capture` and `item` tables), images as BLOB columns; category is a fixed enum stored as a string, so adding a value needs no schema change.
+- Captures and items are saved in SQLite (`capture` and `item` tables), images as BLOB columns.
+- Items have no category: the tagging model returns only name, description and best frame, and there is no category column, filter or counts endpoint. The local database was migrated by dropping `item.category` and recreating the FTS index over name and description only (one-off SQL; nothing is deployed yet).
 - Card images are inline base64 JPEG data URLs in the JSON response, so there is no file storage, cleanup, or file URL to serve through the `/api` proxy.
 - The inventory list returns item summaries without image bytes; each item's JPEG is served by `GET /captures/items/{id}/image` with immutable caching (images are never replaced). The upload response still embeds base64 images.
 - `item.updated_at` was added after the first release by an idempotent startup `ALTER TABLE` (backfilled from `created_at`), because `create_all` never adds columns. Swap this for Alembic when the next schema change lands.

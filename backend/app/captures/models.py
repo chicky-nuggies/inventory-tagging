@@ -29,8 +29,6 @@ class Item(Base):
     )
     name: Mapped[str]
     description: Mapped[str]
-    # Category.value as a plain string, so a new category needs no schema change.
-    category: Mapped[str]
     seconds: Mapped[int]
     # Raw JPEG bytes of the best frame, not base64 (avoids the 33% overhead).
     image: Mapped[bytes] = mapped_column(LargeBinary)

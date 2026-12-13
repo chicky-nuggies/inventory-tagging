@@ -11,21 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.captures.dependencies import get_instructor_client
 from app.captures.models import Capture, Item
-from app.captures.schemas import (
-    CaptureResponse,
-    Category,
-    CategoryCount,
-    ItemSort,
-    ItemSummary,
-    ItemUpdate,
-)
+from app.captures.schemas import CaptureResponse, ItemSort, ItemSummary, ItemUpdate
 from app.captures.service import (
     PROMPT,
     InvalidVideoError,
     TaggingFailedError,
     Wardrobe,
     build_cards,
-    category_counts,
     delete_capture,
     delete_item,
     extract_frames,
@@ -138,22 +130,13 @@ async def _capture_or_404(session: AsyncSession, capture_id: int) -> Capture:
 @router.get("/items", response_model=list[ItemSummary], status_code=status.HTTP_200_OK)
 async def list_items(
     session: Annotated[AsyncSession, Depends(get_db)],
-    category: Category | None = None,
     search: str | None = None,
     sort: ItemSort = ItemSort.newest,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[ItemSummary]:
-    items = await list_saved_items(session, category, search, sort, limit, offset)
+    items = await list_saved_items(session, search, sort, limit, offset)
     return [ItemSummary.model_validate(item) for item in items]
-
-
-# Declared before /items/{item_id} so "counts" is not read as an item id.
-@router.get("/items/counts", response_model=list[CategoryCount], status_code=status.HTTP_200_OK)
-async def list_category_counts(
-    session: Annotated[AsyncSession, Depends(get_db)],
-) -> list[CategoryCount]:
-    return await category_counts(session)
 
 
 @router.get(

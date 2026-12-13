@@ -1,16 +1,13 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import type { components } from '../../api/schema'
 
 export type Item = components['schemas']['ItemSummary']
-export type Category = components['schemas']['Category']
-export type CategoryCount = components['schemas']['CategoryCount']
 export type ItemSort = components['schemas']['ItemSort']
 
 const PAGE_SIZE = 100
 
 export interface ItemFilters {
-  category: Category | null
   search: string
   sort: ItemSort
 }
@@ -22,12 +19,11 @@ function errorMessage(error: unknown): Error {
 
 export function useItems(filters: ItemFilters) {
   return useInfiniteQuery({
-    queryKey: ['items', filters.category, filters.search, filters.sort],
+    queryKey: ['items', filters.search, filters.sort],
     queryFn: async ({ pageParam }) => {
       const { data, error } = await api.GET('/captures/items', {
         params: {
           query: {
-            category: filters.category ?? undefined,
             search: filters.search.trim() || undefined,
             sort: filters.sort,
             limit: PAGE_SIZE,
@@ -44,17 +40,6 @@ export function useItems(filters: ItemFilters) {
   })
 }
 
-export function useCategoryCounts() {
-  return useQuery({
-    queryKey: ['item-counts'],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/captures/items/counts')
-      if (error) throw errorMessage(error)
-      return data
-    },
-  })
-}
-
 export function useUpdateItem() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -63,7 +48,7 @@ export function useUpdateItem() {
       body,
     }: {
       id: number
-      body: { name?: string; description?: string; category?: Category }
+      body: { name?: string; description?: string }
     }) => {
       const { data, error } = await api.PATCH('/captures/items/{item_id}', {
         params: { path: { item_id: id } },
@@ -74,7 +59,6 @@ export function useUpdateItem() {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['items'] })
-      await queryClient.invalidateQueries({ queryKey: ['item-counts'] })
     },
   })
 }
@@ -90,7 +74,6 @@ export function useDeleteItem() {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['items'] })
-      await queryClient.invalidateQueries({ queryKey: ['item-counts'] })
     },
   })
 }
@@ -106,7 +89,6 @@ export function useDeleteCapture() {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['items'] })
-      await queryClient.invalidateQueries({ queryKey: ['item-counts'] })
     },
   })
 }

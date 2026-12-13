@@ -72,23 +72,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/captures/items/counts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Category Counts */
-        get: operations["list_category_counts_captures_items_counts_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/captures/items/{item_id}/image": {
         parameters: {
             query?: never;
@@ -158,17 +141,6 @@ export interface components {
             /** Items */
             items: components["schemas"]["ItemCard"][];
         };
-        /**
-         * Category
-         * @enum {string}
-         */
-        Category: "top" | "pants" | "outerwear" | "dress" | "footwear" | "socks" | "accessory" | "other";
-        /** CategoryCount */
-        CategoryCount: {
-            category: components["schemas"]["Category"];
-            /** Count */
-            count: number;
-        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -190,7 +162,6 @@ export interface components {
             name: string;
             /** Description */
             description: string;
-            category: components["schemas"]["Category"];
             /** Seconds */
             seconds: number;
             /** Image */
@@ -214,7 +185,6 @@ export interface components {
             name: string;
             /** Description */
             description: string;
-            category: components["schemas"]["Category"];
             /** Seconds */
             seconds: number;
             /** Created At */
@@ -228,7 +198,6 @@ export interface components {
             name?: string | null;
             /** Description */
             description?: string | null;
-            category?: components["schemas"]["Category"] | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -328,7 +297,6 @@ export interface operations {
     list_items_captures_items_get: {
         parameters: {
             query?: {
-                category?: components["schemas"]["Category"] | null;
                 search?: string | null;
                 sort?: components["schemas"]["ItemSort"];
                 limit?: number;
@@ -356,26 +324,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_category_counts_captures_items_counts_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CategoryCount"][];
                 };
             };
         };

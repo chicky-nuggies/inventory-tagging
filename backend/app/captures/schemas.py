@@ -5,17 +5,6 @@ from pydantic import field_validator
 from app.schemas import AppSchema, UTCDatetime
 
 
-class Category(StrEnum):
-    top = "top"
-    pants = "pants"
-    outerwear = "outerwear"
-    dress = "dress"
-    footwear = "footwear"
-    socks = "socks"
-    accessory = "accessory"
-    other = "other"
-
-
 class ItemSort(StrEnum):
     # Best search match first; newest first when there is no search.
     relevance = "relevance"
@@ -28,7 +17,6 @@ class ItemCard(AppSchema):
     id: int
     name: str
     description: str
-    category: Category
     seconds: int
     # Base64 JPEG data URL, so the card image travels in the JSON. No file storage.
     image: str
@@ -41,21 +29,14 @@ class ItemSummary(AppSchema):
     capture_id: int
     name: str
     description: str
-    category: Category
     seconds: int
     created_at: UTCDatetime
     updated_at: UTCDatetime
 
 
-class CategoryCount(AppSchema):
-    category: Category
-    count: int
-
-
 class ItemUpdate(AppSchema):
     name: str | None = None
     description: str | None = None
-    category: Category | None = None
 
     @field_validator("name", "description")
     @classmethod
@@ -68,13 +49,6 @@ class ItemUpdate(AppSchema):
         if not stripped:
             raise ValueError("must not be blank")
         return stripped
-
-    @field_validator("category")
-    @classmethod
-    def category_must_not_be_null(cls, value: Category | None) -> Category | None:
-        if value is None:
-            raise ValueError("must not be null")
-        return value
 
 
 class CaptureResponse(AppSchema):

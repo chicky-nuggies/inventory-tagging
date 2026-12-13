@@ -158,13 +158,11 @@ async def test_two_items_return_two_cards_with_their_frames(capture_client, vide
         {
             "name": "first item",
             "description": "shown at the start",
-            "category": "top",
             "best_frame_seconds": 0,
         },
         {
             "name": "last item",
             "description": "shown at the end",
-            "category": "pants",
             "best_frame_seconds": 2,
         },
     ]
@@ -173,9 +171,9 @@ async def test_two_items_return_two_cards_with_their_frames(capture_client, vide
 
     assert response.status_code == 200
     items = response.json()["items"]
-    assert [(item["name"], item["seconds"], item["category"]) for item in items] == [
-        ("first item", 0, "top"),
-        ("last item", 2, "pants"),
+    assert [(item["name"], item["seconds"]) for item in items] == [
+        ("first item", 0),
+        ("last item", 2),
     ]
     assert all(isinstance(item["id"], int) for item in items)
     assert len({item["id"] for item in items}) == len(items)
@@ -257,25 +255,7 @@ def test_wardrobe_rejects_a_frame_outside_the_range():
                     {
                         "name": "ghost",
                         "description": "not in the video",
-                        "category": "top",
                         "best_frame_seconds": 99,
-                    }
-                ]
-            },
-            context={"frame_count": 3},
-        )
-
-
-def test_wardrobe_rejects_a_category_outside_the_enum():
-    with pytest.raises(ValidationError):
-        Wardrobe.model_validate(
-            {
-                "items": [
-                    {
-                        "name": "hat",
-                        "description": "not a known category",
-                        "category": "hat",
-                        "best_frame_seconds": 0,
                     }
                 ]
             },
@@ -293,11 +273,10 @@ async def _row_counts(sessionmaker) -> tuple[int, int]:
 async def test_successful_upload_saves_one_capture_and_its_items(capture_client, video_path: Path):
     client, fake, sessionmaker = capture_client
     fake.items = [
-        {"name": "tee", "description": "grey tee", "category": "top", "best_frame_seconds": 0},
+        {"name": "tee", "description": "grey tee", "best_frame_seconds": 0},
         {
             "name": "jeans",
             "description": "blue jeans",
-            "category": "pants",
             "best_frame_seconds": 2,
         },
     ]
@@ -309,16 +288,16 @@ async def test_successful_upload_saves_one_capture_and_its_items(capture_client,
         captures = (await session.execute(select(Capture))).scalars().all()
         items = (await session.execute(select(Item).order_by(Item.id))).scalars().all()
     assert len(captures) == 1
-    assert [(item.name, item.category, item.capture_id) for item in items] == [
-        ("tee", "top", captures[0].id),
-        ("jeans", "pants", captures[0].id),
+    assert [(item.name, item.capture_id) for item in items] == [
+        ("tee", captures[0].id),
+        ("jeans", captures[0].id),
     ]
     frames = extract_frames(video_path, max_seconds=120)
     assert items[0].image == frames[0]
     assert items[1].image == frames[2]
     # A fresh item has not been edited yet, so both timestamps are the same instant.
     assert all(item.created_at == item.updated_at for item in items)
-    # The upload response cards carry the saved ids and categories.
+    # The upload response cards carry the saved ids.
     assert [card["id"] for card in response.json()["items"]] == [item.id for item in items]
 
 
@@ -345,23 +324,19 @@ async def test_model_failure_writes_nothing(capture_client, video_path: Path):
     assert await _row_counts(sessionmaker) == (0, 0)
 
 
-async def test_list_items_newest_first_and_filtered_by_category(capture_client, video_path: Path):
+async def test_list_items_newest_first(capture_client, video_path: Path):
     client, fake, _sessionmaker = capture_client
-    fake.items = [
-        {"name": "first", "description": "earliest", "category": "top", "best_frame_seconds": 0}
-    ]
+    fake.items = [{"name": "first", "description": "earliest", "best_frame_seconds": 0}]
     assert (await client.post("/captures", files=upload(video_path))).status_code == 200
     fake.items = [
         {
             "name": "second",
             "description": "later pants",
-            "category": "pants",
             "best_frame_seconds": 1,
         },
         {
             "name": "third",
             "description": "later top",
-            "category": "top",
             "best_frame_seconds": 2,
         },
     ]
@@ -371,20 +346,9 @@ async def test_list_items_newest_first_and_filtered_by_category(capture_client, 
 
     assert response.status_code == 200
     items = response.json()
-    assert [(item["name"], item["category"]) for item in items] == [
-        ("third", "top"),
-        ("second", "pants"),
-        ("first", "top"),
-    ]
+    assert [item["name"] for item in items] == ["third", "second", "first"]
     # The list returns summaries: no image bytes (those come from the image endpoint).
     assert all("image" not in item for item in items)
-
-    tops = await client.get("/captures/items", params={"category": "top"})
-    assert [item["name"] for item in tops.json()] == ["third", "first"]
-
-    dresses = await client.get("/captures/items", params={"category": "dress"})
-    assert dresses.status_code == 200
-    assert dresses.json() == []
 
 
 async def _upload_items(client, fake, video_path: Path, items: list[dict]) -> list[dict]:
@@ -400,7 +364,7 @@ async def test_list_items_returns_summaries_without_image_bytes(capture_client, 
         client,
         fake,
         video_path,
-        [{"name": "tee", "description": "grey tee", "category": "top", "best_frame_seconds": 0}],
+        [{"name": "tee", "description": "grey tee", "best_frame_seconds": 0}],
     )
 
     response = await client.get("/captures/items")
@@ -412,7 +376,6 @@ async def test_list_items_returns_summaries_without_image_bytes(capture_client, 
         "capture_id",
         "name",
         "description",
-        "category",
         "seconds",
         "created_at",
         "updated_at",
@@ -430,13 +393,11 @@ async def test_list_items_search_sort_and_pagination(capture_client, video_path:
             {
                 "name": "beta shirt",
                 "description": "red shirt",
-                "category": "top",
                 "best_frame_seconds": 0,
             },
             {
                 "name": "alpha trousers",
                 "description": "blue trousers",
-                "category": "pants",
                 "best_frame_seconds": 1,
             },
         ],
@@ -449,7 +410,6 @@ async def test_list_items_search_sort_and_pagination(capture_client, video_path:
             {
                 "name": "gamma shirt",
                 "description": "green shirt",
-                "category": "top",
                 "best_frame_seconds": 2,
             }
         ],
@@ -471,35 +431,6 @@ async def test_list_items_search_sort_and_pagination(capture_client, video_path:
     assert (await client.get("/captures/items", params={"limit": 0})).status_code == 422
 
 
-async def test_category_counts_include_zeroes(capture_client, video_path: Path):
-    client, fake, _sessionmaker = capture_client
-    await _upload_items(
-        client,
-        fake,
-        video_path,
-        [
-            {"name": "tee", "description": "grey", "category": "top", "best_frame_seconds": 0},
-            {"name": "shirt", "description": "blue", "category": "top", "best_frame_seconds": 1},
-            {"name": "jeans", "description": "denim", "category": "pants", "best_frame_seconds": 2},
-        ],
-    )
-
-    response = await client.get("/captures/items/counts")
-
-    assert response.status_code == 200
-    counts = {row["category"]: row["count"] for row in response.json()}
-    assert counts == {
-        "top": 2,
-        "pants": 1,
-        "outerwear": 0,
-        "dress": 0,
-        "footwear": 0,
-        "socks": 0,
-        "accessory": 0,
-        "other": 0,
-    }
-
-
 async def test_update_item_changes_only_sent_fields_and_bumps_updated_at(
     capture_client, video_path: Path
 ):
@@ -509,11 +440,10 @@ async def test_update_item_changes_only_sent_fields_and_bumps_updated_at(
         fake,
         video_path,
         [
-            {"name": "tee", "description": "grey tee", "category": "top", "best_frame_seconds": 0},
+            {"name": "tee", "description": "grey tee", "best_frame_seconds": 0},
             {
                 "name": "jeans",
                 "description": "blue jeans",
-                "category": "pants",
                 "best_frame_seconds": 2,
             },
         ],
@@ -521,14 +451,11 @@ async def test_update_item_changes_only_sent_fields_and_bumps_updated_at(
     item_id = cards[0]["id"]
     before = (await client.get("/captures/items")).json()[1]
 
-    response = await client.patch(
-        f"/captures/items/{item_id}", json={"name": "renamed tee", "category": "other"}
-    )
+    response = await client.patch(f"/captures/items/{item_id}", json={"name": "renamed tee"})
 
     assert response.status_code == 200
     updated = response.json()
     assert updated["name"] == "renamed tee"
-    assert updated["category"] == "other"
     assert updated["description"] == "grey tee"
     assert updated["seconds"] == 0
     assert updated["updated_at"] > before["updated_at"]
@@ -541,16 +468,13 @@ async def test_update_item_changes_only_sent_fields_and_bumps_updated_at(
     )
     assert other.name == "jeans"
 
-    # An empty PATCH changes nothing, and blank or unknown values are rejected.
+    # An empty PATCH changes nothing, and blank values are rejected.
     assert (await client.patch(f"/captures/items/{item_id}", json={})).status_code == 200
     assert (
         await client.patch(f"/captures/items/{item_id}", json={"name": "  "})
     ).status_code == 422
-    assert (
-        await client.patch(f"/captures/items/{item_id}", json={"category": "hat"})
-    ).status_code == 422
     # Explicit nulls are invalid input too, not a way to clear a NOT NULL column.
-    for payload in ({"name": None}, {"description": None}, {"category": None}):
+    for payload in ({"name": None}, {"description": None}):
         assert (await client.patch(f"/captures/items/{item_id}", json=payload)).status_code == 422
 
 
@@ -570,11 +494,10 @@ async def test_delete_item_removes_it_and_its_image(capture_client, video_path: 
         fake,
         video_path,
         [
-            {"name": "tee", "description": "grey tee", "category": "top", "best_frame_seconds": 0},
+            {"name": "tee", "description": "grey tee", "best_frame_seconds": 0},
             {
                 "name": "jeans",
                 "description": "blue jeans",
-                "category": "pants",
                 "best_frame_seconds": 2,
             },
         ],
@@ -596,13 +519,13 @@ async def test_delete_capture_cascades_its_items(capture_client, video_path: Pat
         client,
         fake,
         video_path,
-        [{"name": "first", "description": "d", "category": "top", "best_frame_seconds": 0}],
+        [{"name": "first", "description": "d", "best_frame_seconds": 0}],
     )
     await _upload_items(
         client,
         fake,
         video_path,
-        [{"name": "second", "description": "d", "category": "top", "best_frame_seconds": 0}],
+        [{"name": "second", "description": "d", "best_frame_seconds": 0}],
     )
     summaries = (await client.get("/captures/items")).json()
     first_capture_id = next(s["capture_id"] for s in summaries if s["name"] == "first")
@@ -622,7 +545,7 @@ async def test_item_image_returns_the_stored_jpeg(capture_client, video_path: Pa
         client,
         fake,
         video_path,
-        [{"name": "tee", "description": "grey tee", "category": "top", "best_frame_seconds": 1}],
+        [{"name": "tee", "description": "grey tee", "best_frame_seconds": 1}],
     )
 
     response = await client.get(f"/captures/items/{cards[0]['id']}/image")
@@ -644,19 +567,16 @@ async def test_search_matches_underscore_and_backslash_literally(capture_client,
             {
                 "name": "a_b shirt",
                 "description": "plain",
-                "category": "top",
                 "best_frame_seconds": 0,
             },
             {
                 "name": "axb shirt",
                 "description": "plain",
-                "category": "top",
                 "best_frame_seconds": 1,
             },
             {
                 "name": "back\\slash top",
                 "description": "plain",
-                "category": "top",
                 "best_frame_seconds": 2,
             },
         ],
@@ -685,15 +605,14 @@ async def test_startup_adds_updated_at_to_an_existing_item_table(tmp_path):
                     "CREATE TABLE item ("
                     "id INTEGER PRIMARY KEY, capture_id INTEGER NOT NULL, "
                     "name VARCHAR NOT NULL, description VARCHAR NOT NULL, "
-                    "category VARCHAR NOT NULL, seconds INTEGER NOT NULL, "
+                    "seconds INTEGER NOT NULL, "
                     "image BLOB NOT NULL, created_at DATETIME NOT NULL)"
                 )
             )
             await conn.execute(text("INSERT INTO capture VALUES (1, '2026-01-01 00:00:00')"))
             await conn.execute(
                 text(
-                    "INSERT INTO item VALUES (1, 1, 'tee', 'grey', 'top', 0, x'00', "
-                    "'2026-01-01 00:00:00')"
+                    "INSERT INTO item VALUES (1, 1, 'tee', 'grey', 0, x'00', '2026-01-01 00:00:00')"
                 )
             )
     finally:
@@ -723,13 +642,11 @@ async def test_failed_save_leaves_no_partial_capture(capture_client):
                 {
                     "name": "tee",
                     "description": "grey tee",
-                    "category": "top",
                     "best_frame_seconds": 0,
                 },
                 {
                     "name": "ghost",
                     "description": "frame does not exist below",
-                    "category": "pants",
                     "best_frame_seconds": 2,
                 },
             ]
@@ -748,9 +665,7 @@ async def test_failed_save_leaves_no_partial_capture(capture_client):
 
 async def test_capture_is_traced_with_model_usage_and_frames(tracing_client, video_path: Path):
     client, fake, langfuse_fake = tracing_client
-    fake.items = [
-        {"name": "tee", "description": "grey tee", "category": "top", "best_frame_seconds": 0}
-    ]
+    fake.items = [{"name": "tee", "description": "grey tee", "best_frame_seconds": 0}]
 
     response = await client.post("/captures", files=upload(video_path))
 

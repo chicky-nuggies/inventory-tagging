@@ -1,6 +1,6 @@
 # Inventory tagging
 
-Turn a video of clothes being taken out and shown one at a time into tagged inventory items. Upload the video on the Captures page and you get one card per item — the frame that shows it best, a name, a description and a category. Items are saved in SQLite with their category and listed on the Inventory page, where they can be searched, filtered, edited and deleted. Tagging needs an OpenRouter API key in `backend/.env` (see `backend/.env.example`).
+Turn a video of clothes being taken out and shown one at a time into tagged inventory items. Upload the video on the Captures page and you get one card per item — the frame that shows it best, a name and a description. Items are saved in SQLite and listed on the Inventory page, where they can be searched, edited and deleted. Tagging needs an OpenRouter API key in `backend/.env` (see `backend/.env.example`).
 
 ```
 backend/    FastAPI, SQLAlchemy 2 async, SQLite
@@ -49,7 +49,7 @@ CI fails when `openapi.json` or `src/api/schema.d.ts` is out of date.
 
 ## Search
 
-`GET /captures/items?search=` uses an SQLite FTS5 index (`item_search`) over name, category and description, with porter stemming. Every word must match, and the last word also matches as a prefix, so "jack" finds "jacket". Text in the middle of a word does not match: "irt" does not find "shirt". With `sort=relevance` (the Inventory page's default, "Best match"), items whose name matches come first, then the rest by BM25. Without a search, relevance lists newest first. Synonyms and spelling variants (grey/gray, tee/t-shirt) are expanded when a user searches, from `SYNONYM_GROUPS` in `backend/app/captures/search.py`. Add a group there; no reindex is needed. The index and its triggers are created at startup, and items saved before the index existed are indexed then.
+`GET /captures/items?search=` uses an SQLite FTS5 index (`item_search`) over name and description, with porter stemming. Every word must match, and the last word also matches as a prefix, so "jack" finds "jacket". Text in the middle of a word does not match: "irt" does not find "shirt". With `sort=relevance` (the Inventory page's default, "Best match"), items whose name matches come first, then the rest by BM25. Without a search, relevance lists newest first. Synonyms and spelling variants (grey/gray, tee/t-shirt) are expanded when a user searches, from `SYNONYM_GROUPS` in `backend/app/captures/search.py`. Add a group there; no reindex is needed. The index and its triggers are created at startup, and items saved before the index existed are indexed then.
 
 ## Tracing
 

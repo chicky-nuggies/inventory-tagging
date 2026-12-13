@@ -16,13 +16,7 @@ from sqlalchemy import column, func, literal_column, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.captures.models import Capture, Item
-from app.captures.schemas import (
-    Category,
-    CategoryCount,
-    ItemCard,
-    ItemSort,
-    ItemUpdate,
-)
+from app.captures.schemas import ItemCard, ItemSort, ItemUpdate
 from app.captures.search import build_match_query
 from app.config import Settings
 
@@ -45,10 +39,6 @@ class ClothingItem(BaseModel):
     name: str = Field(description="Short name, e.g. 'grey graphic T-shirt'")
     description: str = Field(
         description="Colour, pattern, text or print, collar, sleeves. This item only."
-    )
-    category: Category = Field(
-        description="Category of the item: one of top, pants, outerwear, dress, "
-        "footwear, socks, accessory, other"
     )
     best_frame_seconds: int = Field(
         description="Time of the single frame that shows this item most clearly"
@@ -137,8 +127,7 @@ def _probe_duration(video_path: Path) -> float:
 PROMPT = (
     "These are frames from a video, one per second, each preceded by its timestamp. "
     "List every clothing item that is taken out and shown to the camera. "
-    "For each item, give its name, a description, its category (a top, pants, outerwear, "
-    "a dress, footwear, socks, an accessory, or other), and the timestamp of the one frame "
+    "For each item, give its name, a description, and the timestamp of the one frame "
     "that shows it best. Describe each item on its own: do not mention other items, "
     "what it is worn with or layered over."
 )
@@ -243,7 +232,6 @@ async def save_capture(
                 Item(
                     name=item.name,
                     description=item.description,
-                    category=item.category.value,
                     seconds=item.best_frame_seconds,
                     # Raw frame bytes, not the base64 string used in the response.
                     image=frames[item.best_frame_seconds],
@@ -262,9 +250,9 @@ async def save_capture(
 
 
 _ITEM_SEARCH = table("item_search", column("rowid"))
-# BM25 column weights in index order (name, category, description). BM25 saturates
+# BM25 column weights in index order (name, description). BM25 saturates
 # term frequency, so these only order items that tie on the name-match tier below.
-_BM25_WEIGHTS = (10.0, 2.0, 1.0)
+_BM25_WEIGHTS = (10.0, 1.0)
 
 
 def _matches(match_query: str):
@@ -273,13 +261,12 @@ def _matches(match_query: str):
 
 async def list_saved_items(
     session: AsyncSession,
-    category: Category | None = None,
     search: str | None = None,
     sort: ItemSort = ItemSort.newest,
     limit: int = 100,
     offset: int = 0,
 ) -> list[Item]:
-    """Saved items with optional category/search filters, in SQL. The id breaks
+    """Saved items with optional search filter, in SQL. The id breaks
     ties between same-timestamp rows, in the same direction as the sort."""
     match_query = build_match_query(search) if search else None
     if search and match_query is None:
@@ -302,23 +289,12 @@ async def list_saved_items(
     else:
         ordering = (Item.created_at.desc(), Item.id.desc())
     statement = select(Item).order_by(*ordering)
-    if category is not None:
-        statement = statement.where(Item.category == category.value)
     if match_query is not None:
         statement = statement.join(_ITEM_SEARCH, _ITEM_SEARCH.c.rowid == Item.id).where(
             _matches(match_query)
         )
     statement = statement.limit(limit).offset(offset)
     return list((await session.execute(statement)).scalars().all())
-
-
-async def category_counts(session: AsyncSession) -> list[CategoryCount]:
-    """How many saved items per category, including categories with none."""
-    rows = (
-        await session.execute(select(Item.category, func.count()).group_by(Item.category))
-    ).all()
-    counts = {Category(category): count for category, count in rows}
-    return [CategoryCount(category=c, count=counts.get(c, 0)) for c in Category]
 
 
 async def get_item(session: AsyncSession, item_id: int) -> Item | None:
@@ -331,7 +307,7 @@ async def get_capture(session: AsyncSession, capture_id: int) -> Capture | None:
 
 async def update_item(session: AsyncSession, item: Item, update: ItemUpdate) -> Item:
     for field, value in update.model_dump(exclude_unset=True).items():
-        setattr(item, field, value.value if isinstance(value, Category) else value)
+        setattr(item, field, value)
     await session.commit()
     await session.refresh(item)
     return item
@@ -354,7 +330,6 @@ def build_cards(items: list[Item]) -> list[ItemCard]:
             id=item.id,
             name=item.name,
             description=item.description,
-            category=Category(item.category),
             seconds=item.seconds,
             image="data:image/jpeg;base64," + base64.b64encode(item.image).decode("utf-8"),
         )
