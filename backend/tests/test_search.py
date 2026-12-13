@@ -7,18 +7,15 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.captures.models import Capture, Item
 from app.captures.service import Wardrobe, save_capture
-from app.config import Settings, get_settings
+from app.config import get_settings
 from app.database import Base, create_engine, create_sessionmaker
 from app.main import create_app
-
-
-def _settings(tmp_path) -> Settings:
-    return Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
+from tests.conftest import make_test_settings
 
 
 @pytest.fixture
 async def search_client(tmp_path) -> AsyncIterator[tuple[AsyncClient, async_sessionmaker]]:
-    settings = _settings(tmp_path)
+    settings = make_test_settings(tmp_path)
     app = create_app(settings)
     app.dependency_overrides[get_settings] = lambda: settings
     async with app.router.lifespan_context(app):
@@ -187,7 +184,7 @@ async def test_a_deleted_item_is_not_found_under_a_reused_id(search_client):
 
 
 async def test_items_saved_before_the_index_existed_are_searchable(tmp_path):
-    settings = _settings(tmp_path)
+    settings = make_test_settings(tmp_path)
     # A database from before search: tables only, no index or triggers.
     engine = create_engine(settings.database_url)
     async with engine.begin() as conn:
