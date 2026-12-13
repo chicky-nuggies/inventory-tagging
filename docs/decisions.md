@@ -14,6 +14,8 @@ One line per decision. Newest last.
 - The frontend calls the backend under `/api`. The Vite dev proxy strips the prefix.
 - Captures and items are saved in SQLite (`capture` and `item` tables), images as BLOB columns; category is a fixed enum stored as a string, so adding a value needs no schema change.
 - Card images are inline base64 JPEG data URLs in the JSON response, so there is no file storage, cleanup, or file URL to serve through the `/api` proxy.
+- The inventory list returns item summaries without image bytes; each item's JPEG is served by `GET /captures/items/{id}/image` with immutable caching (images are never replaced). The upload response still embeds base64 images.
+- `item.updated_at` was added after the first release by an idempotent startup `ALTER TABLE` (backfilled from `created_at`), because `create_all` never adds columns. Swap this for Alembic when the next schema change lands.
 - A video is tagged from frames, not sent as video: ffmpeg takes one 720px JPEG per second and each image is sent after a `t=Ns` label so the model reads the time instead of counting frames. Videos over `max_video_seconds` (120) are rejected with 422 rather than silently truncated.
 - Tagging uses Instructor with `Mode.JSON_SCHEMA`; its validator rejects a `best_frame_seconds` outside the frame range and Instructor asks the model again.
 - OpenRouter is pinned to one provider from settings (`openrouter_provider`, default `alibaba`) with `allow_fallbacks: false` and `require_parameters: true`, so the structured-output settings are never silently dropped.

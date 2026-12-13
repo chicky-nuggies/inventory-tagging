@@ -35,4 +35,7 @@ class Item(Base):
     # Raw JPEG bytes of the best frame, not base64 (avoids the 33% overhead).
     image: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
     capture: Mapped[Capture] = relationship(back_populates="items")

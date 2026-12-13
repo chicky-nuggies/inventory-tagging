@@ -2,6 +2,7 @@ import base64
 import logging
 import subprocess
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -11,11 +12,17 @@ from instructor.v2.core.errors import InstructorRetryException
 from langfuse import Langfuse
 from langfuse.media import LangfuseMedia
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.captures.models import Capture, Item
-from app.captures.schemas import Category, ItemCard
+from app.captures.schemas import (
+    Category,
+    CategoryCount,
+    ItemCard,
+    ItemSort,
+    ItemUpdate,
+)
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -221,6 +228,8 @@ async def save_capture(
     capture = Capture()
     session.add(capture)
     try:
+        # One timestamp for both columns, so a fresh item's created_at == updated_at.
+        now = datetime.now(UTC)
         for item in items:
             capture.items.append(
                 Item(
@@ -230,6 +239,8 @@ async def save_capture(
                     seconds=item.best_frame_seconds,
                     # Raw frame bytes, not the base64 string used in the response.
                     image=frames[item.best_frame_seconds],
+                    created_at=now,
+                    updated_at=now,
                 )
             )
         await session.commit()
@@ -242,12 +253,73 @@ async def save_capture(
     return capture
 
 
-async def list_saved_items(session: AsyncSession, category: Category | None = None) -> list[Item]:
-    """Saved items, newest first. The id breaks ties between same-timestamp rows."""
-    statement = select(Item).order_by(Item.created_at.desc(), Item.id.desc())
+async def list_saved_items(
+    session: AsyncSession,
+    category: Category | None = None,
+    search: str | None = None,
+    sort: ItemSort = ItemSort.newest,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[Item]:
+    """Saved items with optional category/search filters, in SQL. The id breaks
+    ties between same-timestamp rows, in the same direction as the sort."""
+    if sort is ItemSort.oldest:
+        ordering = (Item.created_at.asc(), Item.id.asc())
+    elif sort is ItemSort.name:
+        ordering = (func.lower(Item.name).asc(), Item.id.asc())
+    else:
+        ordering = (Item.created_at.desc(), Item.id.desc())
+    statement = select(Item).order_by(*ordering)
     if category is not None:
         statement = statement.where(Item.category == category.value)
+    if search:
+        # Escape the LIKE wildcards so the search text is matched literally.
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        statement = statement.where(
+            or_(
+                Item.name.ilike(pattern, escape="\\"),
+                Item.description.ilike(pattern, escape="\\"),
+            )
+        )
+    statement = statement.limit(limit).offset(offset)
     return list((await session.execute(statement)).scalars().all())
+
+
+async def category_counts(session: AsyncSession) -> list[CategoryCount]:
+    """How many saved items per category, including categories with none."""
+    rows = (
+        await session.execute(select(Item.category, func.count()).group_by(Item.category))
+    ).all()
+    counts = {Category(category): count for category, count in rows}
+    return [CategoryCount(category=c, count=counts.get(c, 0)) for c in Category]
+
+
+async def get_item(session: AsyncSession, item_id: int) -> Item | None:
+    return await session.get(Item, item_id)
+
+
+async def get_capture(session: AsyncSession, capture_id: int) -> Capture | None:
+    return await session.get(Capture, capture_id)
+
+
+async def update_item(session: AsyncSession, item: Item, update: ItemUpdate) -> Item:
+    for field, value in update.model_dump(exclude_unset=True).items():
+        setattr(item, field, value.value if isinstance(value, Category) else value)
+    await session.commit()
+    await session.refresh(item)
+    return item
+
+
+async def delete_item(session: AsyncSession, item: Item) -> None:
+    await session.delete(item)
+    await session.commit()
+
+
+async def delete_capture(session: AsyncSession, capture: Capture) -> None:
+    # The items go with it: DB-level cascade, plus delete-orphan on the relationship.
+    await session.delete(capture)
+    await session.commit()
 
 
 def build_cards(items: list[Item]) -> list[ItemCard]:
