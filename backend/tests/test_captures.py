@@ -97,7 +97,7 @@ def video_path(tmp_path_factory) -> Path:
 
 @pytest.fixture(scope="module")
 def long_video_path(tmp_path_factory) -> Path:
-    # Longer than the default max_video_seconds (120). Generated at a tiny
+    # Longer than the default max_video_seconds (300). Generated at a tiny
     # size and frame rate so the test stays fast.
     path = tmp_path_factory.mktemp("longclip") / "long.mp4"
     subprocess.run(
@@ -107,7 +107,7 @@ def long_video_path(tmp_path_factory) -> Path:
             "-f",
             "lavfi",
             "-i",
-            "testsrc=duration=125:size=128x96:rate=5",
+            "testsrc=duration=305:size=128x96:rate=5",
             str(path),
         ],
         check=True,
@@ -179,7 +179,7 @@ async def test_two_items_return_two_cards_with_their_frames(capture_client, vide
     assert len({item["id"] for item in items}) == len(items)
     assert fake.context == {"frame_count": 3}
 
-    frames = extract_frames(video_path, max_seconds=120)
+    frames = extract_frames(video_path, max_seconds=300)
     for item in items:
         expected = "data:image/jpeg;base64," + base64.b64encode(frames[item["seconds"]]).decode()
         assert item["image"] == expected
@@ -292,7 +292,7 @@ async def test_successful_upload_saves_one_capture_and_its_items(capture_client,
         ("tee", captures[0].id),
         ("jeans", captures[0].id),
     ]
-    frames = extract_frames(video_path, max_seconds=120)
+    frames = extract_frames(video_path, max_seconds=300)
     assert items[0].image == frames[0]
     assert items[1].image == frames[2]
     # A fresh item has not been edited yet, so both timestamps are the same instant.
@@ -553,7 +553,7 @@ async def test_item_image_returns_the_stored_jpeg(capture_client, video_path: Pa
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/jpeg"
     assert "immutable" in response.headers["cache-control"]
-    frames = extract_frames(video_path, max_seconds=120)
+    frames = extract_frames(video_path, max_seconds=300)
     assert response.content == frames[1]
 
 

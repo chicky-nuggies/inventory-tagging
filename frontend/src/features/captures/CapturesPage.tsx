@@ -4,7 +4,7 @@ import { formatFileSize, formatSeconds } from './formatSeconds'
 import { useAnalyzeVideo } from './useAnalyzeVideo'
 import styles from './CapturesPage.module.css'
 
-const MAX_VIDEO_SECONDS = 120
+const MAX_VIDEO_SECONDS = 300
 
 export function CapturesPage() {
   const [video, setVideo] = useState<File | null>(null)
@@ -65,8 +65,8 @@ export function CapturesPage() {
   }
 
   const itemCount = analyze.data?.items.length ?? 0
-  const errorHint = /120|long|duration/i.test(analyze.error?.message ?? '')
-    ? 'Trim the clip to under 2 minutes, or split it into two shorter clips, then try again.'
+  const errorHint = /300|long|duration/i.test(analyze.error?.message ?? '')
+    ? 'Trim the clip to under 5 minutes, or split it into two shorter clips, then try again.'
     : 'Check the video shows clothing taken out one item at a time, then try again.'
 
   return (
@@ -74,7 +74,7 @@ export function CapturesPage() {
       <h1>Captures</h1>
       <p className={styles.lead}>
         Upload a video of clothes being taken out and shown one at a time — each item held steady
-        for a moment, filling the frame. Up to 2 minutes (120 seconds) per clip.
+        for a moment, filling the frame. Up to 5 minutes (300 seconds) per clip.
       </p>
 
       <div className={styles.field}>
@@ -139,7 +139,7 @@ export function CapturesPage() {
 
       {tooLong && (
         <p role="alert" className={styles.warning}>
-          This clip is {formatSeconds(duration)} long. Videos over 2:00 (120 seconds) are rejected —
+          This clip is {formatSeconds(duration)} long. Videos over 5:00 (300 seconds) are rejected —
           trim it or split it into shorter clips, then choose the shorter clip.
         </p>
       )}

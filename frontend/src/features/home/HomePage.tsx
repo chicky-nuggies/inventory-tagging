@@ -17,7 +17,7 @@ export function HomePage() {
           before moving on to the next.
         </li>
         <li>
-          <strong>Keep the clip under 2 minutes.</strong> Videos longer than 120 seconds are
+          <strong>Keep the clip under 5 minutes.</strong> Videos longer than 300 seconds are
           rejected — split a long rail into two clips.
         </li>
         <li>

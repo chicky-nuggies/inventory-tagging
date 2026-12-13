@@ -13,7 +13,7 @@ it('explains the filming brief and links to captures', () => {
   )
 
   expect(screen.getByRole('heading', { name: /tag a rail of clothes/i })).toBeInTheDocument()
-  expect(screen.getByText(/keep the clip under 2 minutes/i)).toBeInTheDocument()
+  expect(screen.getByText(/keep the clip under 5 minutes/i)).toBeInTheDocument()
   expect(screen.getByText(/found items are saved/i)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: /analyse a video/i })).toHaveAttribute(
     'href',

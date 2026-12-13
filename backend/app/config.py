@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     openrouter_model: str = "qwen/qwen4-35b-a3b"
     openrouter_provider: str = "alibaba"
-    max_video_seconds: int = 120
+    max_video_seconds: int = 300
     # Empty by default so the app (and its tests) run without Langfuse keys.
     # Tracing is disabled until both keys are set; see app.tracing.
     langfuse_public_key: str = ""

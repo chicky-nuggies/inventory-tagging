@@ -62,17 +62,17 @@ it('shows the server detail for a 422 instead of a generic retry message', async
   vi.stubGlobal(
     'fetch',
     vi.fn(async () =>
-      Response.json({ detail: 'Video is longer than 120 seconds' }, { status: 422 }),
+      Response.json({ detail: 'Video is longer than 300 seconds' }, { status: 422 }),
     ),
   )
   renderPage()
 
   await uploadAndAnalyse()
 
-  expect(await screen.findByText('Video is longer than 120 seconds')).toBeInTheDocument()
+  expect(await screen.findByText('Video is longer than 300 seconds')).toBeInTheDocument()
 })
 
-it('warns and blocks analysis when the selected clip is over 120 seconds', async () => {
+it('warns and blocks analysis when the selected clip is over 300 seconds', async () => {
   renderPage()
   const user = userEvent.setup()
   const file = new File(['video bytes'], 'long-clip.mp4', { type: 'video/mp4' })
@@ -81,10 +81,10 @@ it('warns and blocks analysis when the selected clip is over 120 seconds', async
   expect(screen.getByText('long-clip.mp4')).toBeInTheDocument()
   const probe = document.querySelector('video')
   expect(probe).not.toBeNull()
-  Object.defineProperty(probe, 'duration', { value: 150, configurable: true })
+  Object.defineProperty(probe, 'duration', { value: 330, configurable: true })
   fireEvent.loadedMetadata(probe as Element)
 
-  expect(await screen.findByRole('alert')).toHaveTextContent(/over 2:00/)
+  expect(await screen.findByRole('alert')).toHaveTextContent(/over 5:00/)
   expect(screen.getByRole('button', { name: /analyse video/i })).toBeDisabled()
 })
 
