@@ -200,7 +200,7 @@ export interface components {
          * ItemSort
          * @enum {string}
          */
-        ItemSort: "newest" | "oldest" | "name";
+        ItemSort: "relevance" | "newest" | "oldest" | "name";
         /**
          * ItemSummary
          * @description An inventory item without its image bytes; the image has its own endpoint.

@@ -17,6 +17,8 @@ class Category(StrEnum):
 
 
 class ItemSort(StrEnum):
+    # Best search match first; newest first when there is no search.
+    relevance = "relevance"
     newest = "newest"
     oldest = "oldest"
     name = "name"

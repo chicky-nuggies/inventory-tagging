@@ -12,7 +12,7 @@ from instructor.v2.core.errors import InstructorRetryException
 from langfuse import Langfuse
 from langfuse.media import LangfuseMedia
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import column, func, literal_column, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.captures.models import Capture, Item
@@ -23,6 +23,7 @@ from app.captures.schemas import (
     ItemSort,
     ItemUpdate,
 )
+from app.captures.search import build_match_query
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -42,7 +43,9 @@ class TaggingFailedError(Exception):
 
 class ClothingItem(BaseModel):
     name: str = Field(description="Short name, e.g. 'grey graphic T-shirt'")
-    description: str = Field(description="Colour, pattern, text or print, collar, sleeves")
+    description: str = Field(
+        description="Colour, pattern, text or print, collar, sleeves. This item only."
+    )
     category: Category = Field(
         description="Category of the item: one of top, pants, outerwear, dress, "
         "footwear, socks, accessory, other"
@@ -136,7 +139,8 @@ PROMPT = (
     "List every clothing item that is taken out and shown to the camera. "
     "For each item, give its name, a description, its category (a top, pants, outerwear, "
     "a dress, footwear, socks, an accessory, or other), and the timestamp of the one frame "
-    "that shows it best."
+    "that shows it best. Describe each item on its own: do not mention other items, "
+    "what it is worn with or layered over."
 )
 
 
@@ -257,6 +261,16 @@ async def save_capture(
     return capture
 
 
+_ITEM_SEARCH = table("item_search", column("rowid"))
+# BM25 column weights in index order (name, category, description). BM25 saturates
+# term frequency, so these only order items that tie on the name-match tier below.
+_BM25_WEIGHTS = (10.0, 2.0, 1.0)
+
+
+def _matches(match_query: str):
+    return literal_column("item_search").op("MATCH")(match_query)
+
+
 async def list_saved_items(
     session: AsyncSession,
     category: Category | None = None,
@@ -267,24 +281,32 @@ async def list_saved_items(
 ) -> list[Item]:
     """Saved items with optional category/search filters, in SQL. The id breaks
     ties between same-timestamp rows, in the same direction as the sort."""
+    match_query = build_match_query(search) if search else None
+    if search and match_query is None:
+        # Only punctuation: nothing to search for, so nothing matches.
+        return []
     if sort is ItemSort.oldest:
         ordering = (Item.created_at.asc(), Item.id.asc())
     elif sort is ItemSort.name:
         ordering = (func.lower(Item.name).asc(), Item.id.asc())
+    elif sort is ItemSort.relevance and match_query is not None:
+        # Items whose name matches come first. BM25 alone gives a rare synonym more
+        # weight than a common one, so "tee" in one description outranks "T-shirt"
+        # in every T-shirt's name.
+        name_matches = select(_ITEM_SEARCH.c.rowid).where(_matches(f"name : ({match_query})"))
+        ordering = (
+            Item.id.in_(name_matches).desc(),
+            func.bm25(literal_column("item_search"), *_BM25_WEIGHTS),
+            Item.id.desc(),
+        )
     else:
         ordering = (Item.created_at.desc(), Item.id.desc())
     statement = select(Item).order_by(*ordering)
     if category is not None:
         statement = statement.where(Item.category == category.value)
-    if search:
-        # Escape the LIKE wildcards so the search text is matched literally.
-        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        pattern = f"%{escaped}%"
-        statement = statement.where(
-            or_(
-                Item.name.ilike(pattern, escape="\\"),
-                Item.description.ilike(pattern, escape="\\"),
-            )
+    if match_query is not None:
+        statement = statement.join(_ITEM_SEARCH, _ITEM_SEARCH.c.rowid == Item.id).where(
+            _matches(match_query)
         )
     statement = statement.limit(limit).offset(offset)
     return list((await session.execute(statement)).scalars().all())
