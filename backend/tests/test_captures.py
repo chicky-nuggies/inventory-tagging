@@ -18,10 +18,11 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.captures.dependencies import get_instructor_client
 from app.captures.models import Capture, Item
 from app.captures.service import Wardrobe, extract_frames, save_capture
-from app.config import Settings, get_settings
+from app.config import get_settings
 from app.database import create_engine
 from app.dependencies import get_langfuse_client
 from app.main import create_app
+from tests.conftest import make_test_settings
 
 
 class FakeInstructorClient:
@@ -121,7 +122,7 @@ async def capture_client(
 ) -> AsyncIterator[tuple[AsyncClient, FakeInstructorClient, async_sessionmaker]]:
     """A client whose model is the fake, so a test can set items or an error."""
     fake = FakeInstructorClient()
-    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
+    settings = make_test_settings(tmp_path)
     app = create_app(settings)
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_instructor_client] = lambda: fake
@@ -137,10 +138,7 @@ async def tracing_client(
     """capture_client plus a recording Langfuse client and a secret to keep out of traces."""
     fake = FakeInstructorClient()
     langfuse_fake = FakeLangfuseClient()
-    settings = Settings(
-        database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
-        openrouter_api_key="sk-or-test-secret",
-    )
+    settings = make_test_settings(tmp_path, openrouter_api_key="sk-or-test-secret")
     app = create_app(settings)
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_instructor_client] = lambda: fake
@@ -241,12 +239,12 @@ async def test_no_items_returns_200_with_empty_list(capture_client, video_path: 
     assert response.json() == {"items": []}
 
 
-def test_missing_api_key_is_a_502_when_building_the_client(monkeypatch):
+def test_missing_api_key_is_a_502_when_building_the_client(tmp_path, monkeypatch):
     # An exported OPENROUTER_API_KEY would let Instructor build a client even
     # with an empty settings key, so clear it for this test.
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     with pytest.raises(HTTPException) as exc_info:
-        get_instructor_client(Settings(openrouter_api_key=""))
+        get_instructor_client(make_test_settings(tmp_path))
 
     assert exc_info.value.status_code == 502
 
@@ -702,7 +700,7 @@ async def test_startup_adds_updated_at_to_an_existing_item_table(tmp_path):
         await engine.dispose()
 
     for _ in range(2):
-        app = create_app(Settings(database_url=database_url))
+        app = create_app(make_test_settings(tmp_path, database_url=database_url))
         async with app.router.lifespan_context(app):
             async with app.state.sessionmaker() as session:
                 columns = {
