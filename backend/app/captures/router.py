@@ -1,10 +1,21 @@
+import hashlib
 import shutil
 import tempfile
 from pathlib import Path
 from typing import Annotated
 
 import instructor
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.concurrency import run_in_threadpool
 from langfuse import Langfuse, propagate_attributes
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -146,15 +157,18 @@ async def list_items(
 )
 async def get_item_image(
     item_id: int,
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
     item = await _item_or_404(session, item_id)
-    # Images never change in v1 (no image replacement), so they can be cached forever.
-    return Response(
-        content=item.image,
-        media_type="image/jpeg",
-        headers={"Cache-Control": "public, max-age=31536000, immutable"},
-    )
+    # An image never changes for a given row, but a bare id can be recycled on
+    # databases created before AUTOINCREMENT, so never cache it immutably:
+    # revalidate by content ETag instead.
+    etag = '"' + hashlib.sha256(item.image).hexdigest() + '"'
+    headers = {"Cache-Control": "private, max-age=0, must-revalidate", "ETag": etag}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return Response(content=item.image, media_type="image/jpeg", headers=headers)
 
 
 @router.patch("/items/{item_id}", response_model=ItemSummary, status_code=status.HTTP_200_OK)

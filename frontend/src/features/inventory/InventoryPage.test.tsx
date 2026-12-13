@@ -133,7 +133,9 @@ it('shows saved items with images from the image endpoint', async () => {
   expect(await screen.findByText('grey graphic T-shirt')).toBeInTheDocument()
   expect(screen.getByText('blue jeans')).toBeInTheDocument()
   const image = screen.getByRole('img', { name: 'Light grey tee with red lettering' })
-  expect(image.getAttribute('src')).toContain('/captures/items/1/image')
+  // Versioned by created_at: if SQLite recycles id 1 for a later upload, its
+  // URL differs from the deleted item's cached image URL.
+  expect(image.getAttribute('src')).toContain('/captures/items/1/image?v=2026-12-11T10%3A00%3A00Z')
   expect(screen.getByText(/Added 11 Dec 2026/)).toBeInTheDocument()
 })
 

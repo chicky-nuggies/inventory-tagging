@@ -43,7 +43,9 @@ export function InventoryItemCard({
       <figure className={styles.frame}>
         <img
           className={styles.image}
-          src={`${apiBase}/captures/items/${item.id}/image`}
+          // Versioned by created_at so a recycled id (existing databases) can't
+          // serve a deleted item's cached image under this item's name.
+          src={`${apiBase}/captures/items/${item.id}/image?v=${encodeURIComponent(item.created_at)}`}
           alt={item.description}
         />
         <span className={styles.badge}>{formatSeconds(item.seconds)}</span>

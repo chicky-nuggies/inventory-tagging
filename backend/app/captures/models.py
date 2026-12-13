@@ -12,6 +12,9 @@ def _utcnow() -> datetime:
 
 class Capture(Base):
     __tablename__ = "capture"
+    # Without AUTOINCREMENT SQLite reuses ids 1..N once the table is empty, and
+    # a recycled item id would resurrect a deleted item's cached image URL.
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
@@ -22,6 +25,7 @@ class Capture(Base):
 
 class Item(Base):
     __tablename__ = "item"
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     capture_id: Mapped[int] = mapped_column(

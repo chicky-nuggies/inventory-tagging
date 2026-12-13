@@ -552,9 +552,42 @@ async def test_item_image_returns_the_stored_jpeg(capture_client, video_path: Pa
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/jpeg"
-    assert "immutable" in response.headers["cache-control"]
+    # Not immutable: a bare item id can be recycled by SQLite after a delete,
+    # so the URL must be revalidated (by ETag) instead of trusted for a year.
+    assert "immutable" not in response.headers["cache-control"]
+    etag = response.headers["etag"]
     frames = extract_frames(video_path, max_seconds=300)
     assert response.content == frames[1]
+
+    conditional = await client.get(
+        f"/captures/items/{cards[0]['id']}/image", headers={"If-None-Match": etag}
+    )
+    assert conditional.status_code == 304
+    assert conditional.content == b""
+
+
+async def test_item_ids_are_not_recycled_after_the_last_item_is_deleted(
+    capture_client, video_path: Path
+):
+    # Regression: SQLite reuses ids 1..N once a table is empty. A recycled id
+    # makes /items/{id}/image serve a deleted item's cached image under a new
+    # item's name, so fresh tables must use AUTOINCREMENT.
+    client, fake, _sessionmaker = capture_client
+    first = await _upload_items(
+        client,
+        fake,
+        video_path,
+        [{"name": "old tee", "description": "gone", "best_frame_seconds": 0}],
+    )
+    assert (await client.delete(f"/captures/items/{first[0]['id']}")).status_code == 204
+
+    second = await _upload_items(
+        client,
+        fake,
+        video_path,
+        [{"name": "new tee", "description": "different shirt", "best_frame_seconds": 1}],
+    )
+    assert second[0]["id"] != first[0]["id"]
 
 
 async def test_search_matches_underscore_and_backslash_literally(capture_client, video_path: Path):
