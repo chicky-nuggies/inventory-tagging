@@ -21,8 +21,8 @@ export function HomePage() {
           rejected — split a long rail into two clips.
         </li>
         <li>
-          <strong>Copy the item list.</strong> Analysis takes about 30 seconds and results are not
-          saved, so copy or note the cards before leaving the page.
+          <strong>Review your inventory.</strong> Analysis takes about 30 seconds. Found items are
+          saved, so you can edit or delete them later on the Inventory page.
         </li>
       </ol>
 

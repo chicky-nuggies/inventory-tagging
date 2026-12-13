@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from sqlalchemy import MetaData, event
-from sqlalchemy.engine import make_url
+from sqlalchemy import MetaData, event, inspect, text
+from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -38,3 +38,19 @@ def create_engine(database_url: str) -> AsyncEngine:
 
 def create_sessionmaker(engine: AsyncEngine) -> async_sessionmaker:
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+def add_item_updated_at_if_missing(sync_conn: Connection) -> None:
+    """Add item.updated_at to a database created before the column existed.
+
+    create_all only creates missing tables, never columns, until Alembic lands.
+    Existing rows start out as last edited when they were created.
+    """
+    inspector = inspect(sync_conn)
+    if "item" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("item")}
+    if "updated_at" in columns:
+        return
+    sync_conn.execute(text("ALTER TABLE item ADD COLUMN updated_at DATETIME"))
+    sync_conn.execute(text("UPDATE item SET updated_at = created_at"))

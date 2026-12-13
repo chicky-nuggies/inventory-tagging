@@ -4,23 +4,37 @@ from pathlib import Path
 from typing import Annotated
 
 import instructor
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from langfuse import Langfuse, propagate_attributes
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.captures.dependencies import get_instructor_client
-from app.captures.schemas import CaptureResponse, Category, ItemCard
+from app.captures.models import Capture, Item
+from app.captures.schemas import (
+    CaptureResponse,
+    Category,
+    CategoryCount,
+    ItemSort,
+    ItemSummary,
+    ItemUpdate,
+)
 from app.captures.service import (
     PROMPT,
     InvalidVideoError,
     TaggingFailedError,
     Wardrobe,
     build_cards,
+    category_counts,
+    delete_capture,
+    delete_item,
     extract_frames,
+    get_capture,
+    get_item,
     identify_items,
     list_saved_items,
     save_capture,
+    update_item,
 )
 from app.config import Settings, get_settings
 from app.dependencies import get_db, get_langfuse_client
@@ -107,9 +121,82 @@ async def create_capture(
     return CaptureResponse(items=build_cards(capture.items))
 
 
-@router.get("/items", response_model=list[ItemCard], status_code=status.HTTP_200_OK)
+async def _item_or_404(session: AsyncSession, item_id: int) -> Item:
+    item = await get_item(session, item_id)
+    if item is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    return item
+
+
+async def _capture_or_404(session: AsyncSession, capture_id: int) -> Capture:
+    capture = await get_capture(session, capture_id)
+    if capture is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Capture not found")
+    return capture
+
+
+@router.get("/items", response_model=list[ItemSummary], status_code=status.HTTP_200_OK)
 async def list_items(
     session: Annotated[AsyncSession, Depends(get_db)],
     category: Category | None = None,
-) -> list[ItemCard]:
-    return build_cards(await list_saved_items(session, category))
+    search: str | None = None,
+    sort: ItemSort = ItemSort.newest,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[ItemSummary]:
+    items = await list_saved_items(session, category, search, sort, limit, offset)
+    return [ItemSummary.model_validate(item) for item in items]
+
+
+# Declared before /items/{item_id} so "counts" is not read as an item id.
+@router.get("/items/counts", response_model=list[CategoryCount], status_code=status.HTTP_200_OK)
+async def list_category_counts(
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> list[CategoryCount]:
+    return await category_counts(session)
+
+
+@router.get(
+    "/items/{item_id}/image",
+    status_code=status.HTTP_200_OK,
+    responses={200: {"content": {"image/jpeg": {}}}},
+)
+async def get_item_image(
+    item_id: int,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    item = await _item_or_404(session, item_id)
+    # Images never change in v1 (no image replacement), so they can be cached forever.
+    return Response(
+        content=item.image,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
+@router.patch("/items/{item_id}", response_model=ItemSummary, status_code=status.HTTP_200_OK)
+async def update_saved_item(
+    item_id: int,
+    update: ItemUpdate,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> ItemSummary:
+    item = await _item_or_404(session, item_id)
+    return ItemSummary.model_validate(await update_item(session, item, update))
+
+
+@router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_saved_item(
+    item_id: int,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    await delete_item(session, await _item_or_404(session, item_id))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/{capture_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_saved_capture(
+    capture_id: int,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    await delete_capture(session, await _capture_or_404(session, capture_id))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
