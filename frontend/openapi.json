@@ -507,6 +507,7 @@
       "ItemSort": {
         "type": "string",
         "enum": [
+          "relevance",
           "newest",
           "oldest",
           "name"

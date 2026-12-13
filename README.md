@@ -47,6 +47,10 @@ cd frontend && npm run gen:api
 
 CI fails when `openapi.json` or `src/api/schema.d.ts` is out of date.
 
+## Search
+
+`GET /captures/items?search=` uses an SQLite FTS5 index (`item_search`) over name, category and description, with porter stemming. Every word must match, and the last word also matches as a prefix, so "jack" finds "jacket". Text in the middle of a word does not match: "irt" does not find "shirt". With `sort=relevance` (the Inventory page's default, "Best match"), items whose name matches come first, then the rest by BM25. Without a search, relevance lists newest first. Synonyms and spelling variants (grey/gray, tee/t-shirt) are expanded when a user searches, from `SYNONYM_GROUPS` in `backend/app/captures/search.py`. Add a group there; no reindex is needed. The index and its triggers are created at startup, and items saved before the index existed are indexed then.
+
 ## Tracing
 
 Tagging is traced to Langfuse when both `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set in `backend/.env` (see `backend/.env.example`); without them tracing is disabled and the app runs as before. Each upload is one `tag-clothing-items` trace with `extract-frames` and `identify-clothing-items` (generation: model, token usage, prompt, frames as media, and the identified items) observations, tagged `inventory-tagging` and `captures`, in `LANGFUSE_ENVIRONMENT` (default `development`). Set `LANGFUSE_BASE_URL` for a non-EU cloud region or a self-hosted Langfuse.

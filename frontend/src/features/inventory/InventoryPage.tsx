@@ -16,7 +16,8 @@ import styles from './InventoryPage.module.css'
 export function InventoryPage() {
   const [category, setCategory] = useState<Category | null>(null)
   const [search, setSearch] = useState('')
-  const [sort, setSort] = useState<ItemSort>('newest')
+  // Best match ranks search results; with no search the API lists newest first.
+  const [sort, setSort] = useState<ItemSort>('relevance')
 
   const itemsQuery = useItems({ category, search, sort })
   const countsQuery = useCategoryCounts()
@@ -61,6 +62,7 @@ export function InventoryPage() {
         <label className={styles.field}>
           Sort
           <select value={sort} onChange={(event) => setSort(event.target.value as ItemSort)}>
+            <option value="relevance">Best match</option>
             <option value="newest">Newest first</option>
             <option value="oldest">Oldest first</option>
             <option value="name">Name A–Z</option>

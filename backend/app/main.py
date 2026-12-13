@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.captures import models as captures_models  # noqa: F401  (so create_all sees the tables)
 from app.captures.router import router as captures_router
+from app.captures.search import create_search_index
 from app.config import Settings, get_settings
 from app.database import Base, add_item_updated_at_if_missing, create_engine, create_sessionmaker
 from app.health.router import router as health_router
@@ -30,6 +31,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
             await conn.run_sync(add_item_updated_at_if_missing)
+            await conn.run_sync(create_search_index)
         try:
             yield
         finally:
